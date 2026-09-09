@@ -1,0 +1,51 @@
+# Aliss agent instructions
+
+Aliss is an engineering proof of concept for a browser-based plain X-ray
+workflow. Stage 1 uses only synthetic or explicitly approved de-identified CR/DX
+studies. It is not a diagnostic product and must not process real patient data.
+
+## Technical boundaries
+
+- React and TypeScript provide the portal.
+- OHIF provides browser DICOM viewing; do not build a replacement viewer.
+- F# on ASP.NET Core owns workflow and authorization.
+- PostgreSQL stores business data; Orthanc supplies local DICOMweb services.
+- Keycloak supplies local OIDC; Docker Compose must work on Apple Silicon macOS.
+- Keep DICOM pixel parsing and native imaging logic outside the workflow service.
+
+## Select the smallest sufficient workflow
+
+- Use `$prototype-loop` by default for Tier 0 experiments and Tier 1 product
+  slices.
+- Use `$assurance-review` for Tier 2 changes or whenever the risk tier is
+  uncertain.
+- Use `$release-readiness` for Tier 3 milestones, shared deployments, or work
+  proposed for promotion beyond the engineering POC.
+
+Tier 2 includes authentication, authorization, DICOM access, de-identification,
+uploads, persistence, audit records, logs, secrets, network exposure, report
+integrity, database migrations, and security-sensitive dependencies.
+
+Tier 3 includes cloud or externally shared deployments, retained medical data,
+clinical-pilot candidates, and release claims.
+
+## Working rules
+
+- Prefer a thin vertical slice that produces observable learning.
+- Keep work in progress low and make changes small, reversible, and reviewable.
+- Use opaque identifiers. Never place PHI in source, fixtures, logs, URLs, issue
+  text, screenshots, telemetry, or test output.
+- Never add DICOM fixtures without provenance, checksum, expected behavior, and
+  explicit de-identification approval. Synthetic fixtures are preferred.
+- Treat authorization as a server-side responsibility and test tenant/case
+  isolation negatively.
+- Do not claim diagnostic suitability, HIPAA compliance, GDPR compliance, or
+  production readiness from an engineering test result.
+- Run focused checks first, then every applicable repository gate. Report exact
+  commands, observed results, omitted checks, and residual risk.
+- Record an ADR only when a decision materially constrains architecture, security,
+  data handling, or future implementation.
+- Do not publish, deploy, merge, or use external credentials unless the user has
+  explicitly authorized that action.
+
+See `docs/DEVELOPMENT-WORKFLOW.md` for risk tiers, agent routing, and handoffs.

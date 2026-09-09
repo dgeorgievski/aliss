@@ -32,3 +32,14 @@ runtime logs.
 
 Application projects and container definitions should be generated in focused
 follow-up changes so each scaffold is reviewable.
+
+## Development workflow
+
+Aliss uses a risk-tiered prototype flow rather than full SAFe during Stage 1:
+
+- `$prototype-loop` for rapid Tier 0 and Tier 1 learning.
+- `$assurance-review` for Tier 2 security, privacy, DICOM, and persistence work.
+- `$release-readiness` for Tier 3 milestones and promotion boundaries.
+
+See [Risk-tiered prototype workflow](docs/DEVELOPMENT-WORKFLOW.md) for agent roles,
+risk classification, evidence, and example prompts.

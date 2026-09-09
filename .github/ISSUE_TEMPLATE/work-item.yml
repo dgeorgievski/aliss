@@ -1,0 +1,55 @@
+name: Aliss work item
+description: Capture a prototype, retained product slice, assurance change, or milestone.
+title: "[work]: "
+labels: []
+body:
+  - type: dropdown
+    id: risk-tier
+    attributes:
+      label: Risk tier
+      description: Select the highest applicable tier; choose Tier 2 when uncertain.
+      options:
+        - Tier 0 - disposable experiment
+        - Tier 1 - retained product slice
+        - Tier 2 - sensitive or trust-boundary change
+        - Tier 3 - milestone or release boundary
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome or hypothesis
+      description: State the user, desired result, and what will be learned.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and non-goals
+      description: Define the smallest slice and what is intentionally excluded.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and evidence
+      description: List observable criteria, checks, and the keep-or-discard signal.
+    validations:
+      required: true
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Sensitive boundaries
+      options:
+        - label: Authentication, authorization, sessions, or tenant/case isolation
+        - label: DICOM, uploads, de-identification, or health-data handling
+        - label: Persistence, migrations, reports, audit, retention, or deletion
+        - label: Secrets, dependencies, logging, telemetry, or network exposure
+        - label: Deployment, milestone, clinical-pilot, or release claims
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks, dependencies, and decisions
+      description: Include open human decisions and explicitly state whether only synthetic or approved de-identified data is used.
+    validations:
+      required: true
