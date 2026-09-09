@@ -1,0 +1,52 @@
+# macOS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# JavaScript / TypeScript
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.turbo/
+playwright-report/
+test-results/
+
+# .NET / F#
+**/bin/
+**/obj/
+*.user
+*.suo
+TestResults/
+
+# Local runtime data
+.local/
+data/
+logs/
+tmp/
+*.log
+*.pid
+
+# DICOM and medical-image data: allow only explicitly approved fixtures later
+*.dcm
+*.dicom
+*.ima
+*.DCM
+*.DICOM
+*.IMA
+
+# Reports and database artifacts
+*.pdf
+*.bak
+*.dump
+*.sql.gz

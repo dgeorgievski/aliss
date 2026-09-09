@@ -1,0 +1,5 @@
+# Replace with real GitHub teams before enabling required reviews.
+* @REPLACE-WITH-OWNER
+
+/security/ @REPLACE-WITH-SECURITY-OWNER
+/deploy/ @REPLACE-WITH-PLATFORM-OWNER
