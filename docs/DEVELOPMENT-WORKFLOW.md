@@ -18,6 +18,21 @@ Use a pull-based board with these states:
 Keep no more than one or two implementation slices active. A completed prototype
 must end with a decision to discard, iterate, or harden.
 
+## Manual Demo policy
+
+Only a human may move an item out of Demo. Before moving it, the human must
+record the Outcome and confirm that Risk and AgentWF remain appropriate.
+
+| Outcome | Status transition | Additional action |
+| --- | --- | --- |
+| Discard | Demo → Discarded | Record what was learned |
+| Iterate | Demo → Ready | Revise the hypothesis and acceptance criteria |
+| Harden | Demo → Ready | Reassess Risk and select the appropriate AgentWF |
+| Accepted after hardening | Demo → Done | Confirm that acceptance evidence is linked |
+
+No GitHub Project workflow automatically advances an item out of Demo. The
+manual transition is the explicit human learning and promotion decision.
+
 ## Risk tiers and routing
 
 | Tier | Typical work | Required workflow | Roles |
