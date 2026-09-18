@@ -8,6 +8,14 @@ description: Design, implement, and independently validate Tier 2 Aliss changes 
 Use this workflow for Tier 2 changes or when the risk tier is uncertain. It adds
 targeted assurance without invoking milestone-release ceremony.
 
+## Persist before handoff
+
+Persist each role's complete result to the work-item GitHub issue before changing
+the owner, advancing the board item, or starting the next role. The coordinating
+agent owns this checkpoint when a specialist role is read-only. Record the role,
+result, reviewed branch and commit, evidence, decisions, residual risks, and one
+next owner and action. Do not continue if the write is not confirmed.
+
 ## Workflow
 
 1. Establish a GitHub issue containing outcome, scope, non-goals, acceptance
