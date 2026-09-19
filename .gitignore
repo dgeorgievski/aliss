@@ -50,3 +50,4 @@ tmp/
 *.bak
 *.dump
 *.sql.gz
+docs/plans/~$*

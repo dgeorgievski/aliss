@@ -1,0 +1,10 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Aliss.CaseApi", "src/Aliss.CaseApi/Aliss.CaseApi.fsproj", "{C7D9564E-29C1-47D7-89C1-83049D05439D}"
+EndProject
+Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Aliss.CaseApi.Tests", "tests/Aliss.CaseApi.Tests/Aliss.CaseApi.Tests.fsproj", "{D223E45E-B771-4D39-A0F5-857D7A253997}"
+EndProject
+Global
+EndGlobal

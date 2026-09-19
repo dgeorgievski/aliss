@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: aliss
+      POSTGRES_USER: aliss_app
+      POSTGRES_PASSWORD: ${ALISS_DB_PASSWORD:?copy .env.example to .env and set ALISS_DB_PASSWORD}
+    volumes: [aliss-postgres:/var/lib/postgresql/data, ./deploy/postgres:/docker-entrypoint-initdb.d:ro]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U aliss_app -d aliss"], interval: 5s, timeout: 3s, retries: 20}
+    networks: [aliss]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${ALISS_KEYCLOAK_ADMIN_USER:?set in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ALISS_KEYCLOAK_ADMIN_PASSWORD:?set in .env}
+    volumes: [./keycloak/realm-aliss.json:/opt/keycloak/data/import/realm-aliss.json:ro]
+    ports: ["127.0.0.1:8081:8080"]
+    networks: [aliss]
+  api:
+    build: .
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__cases: Host=postgres;Port=5432;Database=aliss;Username=aliss_app;Password=${ALISS_DB_PASSWORD}
+      Oidc__Authority: http://keycloak:8080/realms/aliss
+      Oidc__Audience: aliss-case-api
+    depends_on: {postgres: {condition: service_healthy}, keycloak: {condition: service_started}}
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [aliss]
+volumes: {aliss-postgres: {}}
+networks: {aliss: {internal: true}}
