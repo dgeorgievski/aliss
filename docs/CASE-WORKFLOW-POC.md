@@ -4,7 +4,7 @@ This is a local synthetic-data workflow API. It intentionally excludes DICOM, Or
 
 The local Keycloak access token requires exactly one `clinic` and one `role`: `clinic-user`, `dispatcher`, `radiologist`, or `administrator`. The immutable `sub` is the authorization key. `administrator` cannot assign cases. The only transition is `AwaitingAssignment -> Assigned`.
 
-`POST /api/cases` accepts a synthetic DICOM UID. `GET /api/cases?state=awaiting-assignment` is Dispatcher-only and omits the UID. `PUT /api/cases/{id}/assignment` requires `If-Match: "version"`, returns `204`, and supplies the new ETag. `GET /api/cases/{id}` is assigned-radiologist-only. Cross-clinic and nonexistent case IDs return the same generic 404 response. The UID is neither a route nor an authorization value and is omitted from logs and audit rows.
+`POST /api/cases` accepts a synthetic DICOM UID. `GET /api/cases?state=awaiting-assignment` is Dispatcher-only and omits the UID. `PUT /api/cases/{id}/assignment` requires `If-Match: "version"` and an eligible immutable subject ID (for example `10000000-0000-0000-0000-000000000001`), returns `204`, and supplies the new ETag. `GET /api/cases/{id}` is assigned-radiologist-only. Cross-clinic and nonexistent case IDs return the same generic 404 response. The UID is neither a route nor an authorization value and is omitted from logs and audit rows.
 
 Case create and assignment each commit their success audit event in the same PostgreSQL transaction. `(clinic_id, study_uid)` is unique. PostgreSQL conditions assignment on clinic, case ID, state, and version.
 

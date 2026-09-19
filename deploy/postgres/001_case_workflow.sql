@@ -8,7 +8,7 @@ create table if not exists cases (
 );
 create index if not exists cases_awaiting_by_clinic on cases(clinic_id,state,created_at,case_id);
 create table if not exists assignment_directory (subject_id text primary key, clinic_id text not null, role text not null check (role='radiologist'), active boolean not null);
-insert into assignment_directory(subject_id,clinic_id,role,active) values ('radiologist-a-1','clinic-a','radiologist',true),('radiologist-a-2','clinic-a','radiologist',true),('radiologist-b-1','clinic-b','radiologist',true) on conflict (subject_id) do update set clinic_id=excluded.clinic_id,role=excluded.role,active=excluded.active;
+insert into assignment_directory(subject_id,clinic_id,role,active) values ('10000000-0000-0000-0000-000000000001','clinic-a','radiologist',true),('10000000-0000-0000-0000-000000000002','clinic-a','radiologist',true),('20000000-0000-0000-0000-000000000001','clinic-b','radiologist',true) on conflict (subject_id) do update set clinic_id=excluded.clinic_id,role=excluded.role,active=excluded.active;
 create table if not exists audit_events (
  event_id uuid primary key, clinic_id text not null, case_id uuid not null references cases(case_id) on delete restrict, actor_subject_id text not null,
  action text not null check (action in ('case.created','case.assigned')), outcome text not null check (outcome='success'), case_version bigint not null, correlation_id text not null, occurred_at timestamptz not null default now()
