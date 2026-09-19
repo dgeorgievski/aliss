@@ -22,6 +22,9 @@ For a system architect handoff, read and use the
 For a security/privacy reviewer handoff, read and use the
 [security/privacy checkpoint template](references/security-privacy-checkpoint.md).
 
+For a developer handoff, read and use the
+[developer checkpoint template](references/developer-checkpoint.md).
+
 ## Workflow
 
 1. Establish a GitHub issue containing outcome, scope, non-goals, acceptance
