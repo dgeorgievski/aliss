@@ -1,6 +1,5 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0.7 AS build
 WORKDIR /src
-COPY Aliss.sln ./
 COPY src/Aliss.CaseApi/Aliss.CaseApi.fsproj src/Aliss.CaseApi/
 RUN dotnet restore src/Aliss.CaseApi/Aliss.CaseApi.fsproj
 COPY src/Aliss.CaseApi src/Aliss.CaseApi

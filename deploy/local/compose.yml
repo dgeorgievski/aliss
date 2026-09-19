@@ -5,7 +5,7 @@ services:
       POSTGRES_DB: aliss
       POSTGRES_USER: aliss_app
       POSTGRES_PASSWORD: ${ALISS_DB_PASSWORD:?copy .env.example to .env and set ALISS_DB_PASSWORD}
-    volumes: [aliss-postgres:/var/lib/postgresql/data, ./deploy/postgres:/docker-entrypoint-initdb.d:ro]
+    volumes: [aliss-postgres:/var/lib/postgresql/data, ./postgres:/docker-entrypoint-initdb.d:ro]
     healthcheck: {test: ["CMD-SHELL", "pg_isready -U aliss_app -d aliss"], interval: 5s, timeout: 3s, retries: 20}
     networks: [aliss]
   keycloak:
@@ -18,7 +18,9 @@ services:
     ports: ["127.0.0.1:8081:8080"]
     networks: [aliss]
   api:
-    build: .
+    build:
+      context: ../../services/case-api
+      dockerfile: Dockerfile
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__cases: Host=postgres;Port=5432;Database=aliss;Username=aliss_app;Password=${ALISS_DB_PASSWORD}

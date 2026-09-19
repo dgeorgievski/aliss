@@ -10,14 +10,16 @@ Case create and assignment each commit their success audit event in the same Pos
 
 ## Apple Silicon local runbook
 
-Docker Desktop on Apple Silicon macOS is the supported runtime. Copy `.env.example` to untracked `.env` and set all four local credentials.
+Docker Desktop on Apple Silicon macOS is the supported runtime. Copy
+`deploy/local/.env.example` to untracked `deploy/local/.env` and set all four
+local credentials.
 
 ```text
-docker compose up --build -d
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
 ./scripts/seed-passwords.sh
 ./scripts/smoke.sh
-docker compose down
-docker compose down -v  # removes only the named POC volume
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down -v  # removes only the named POC volume
 ```
 
 Only API and Keycloak bind to loopback. PostgreSQL has no host port. Never enter real or unknown data, credentials, or tokens in source, logs, or evidence.

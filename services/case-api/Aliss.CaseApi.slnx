@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Aliss.CaseApi/Aliss.CaseApi.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Aliss.CaseApi.Tests/Aliss.CaseApi.Tests.fsproj" />
+  </Folder>
+</Solution>
