@@ -20,15 +20,21 @@ runtime logs.
 
 - `apps/portal-web`: clinic and radiologist web workflow
 - `apps/viewer-ohif`: OHIF configuration, modes, and extensions
-- `services/case-api`: ASP.NET Core HTTP boundary
-- `services/domain`: functional F# domain model and transitions
-- `services/infrastructure`: database, identity, DICOMweb, and audit adapters
-- `contracts`: OpenAPI and event contracts
+- `apps/uploader-desktop`: optional future desktop uploader
+- `services/case-api`: F# backend deployable, including its internal projects
+  and service-local tests
+- `contracts/openapi`: stable API contracts used to generate clients
 - `deploy/local`: local containers and service configuration
 - `fixtures/xray`: controlled de-identified test fixtures and manifests
-- `tests`: cross-component integration, browser, and security tests
+- `tests`: cross-component end-to-end, browser, and security tests only
 - `security`: threat models, control mappings, and scan policy
 - `docs`: decisions, runbooks, and POC evidence
+- `scripts`: repository-level development and verification commands
+
+Do not create a generic root `src/` directory. The case service's source and
+tests belong under `services/case-api/src` and `services/case-api/tests`.
+See [Repository layout](docs/REPOSITORY-LAYOUT.md) for the canonical tree and
+placement rules.
 
 Application projects and container definitions should be generated in focused
 follow-up changes so each scaffold is reviewable.
