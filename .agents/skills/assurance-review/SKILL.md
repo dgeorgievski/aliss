@@ -19,6 +19,9 @@ next owner and action. Do not continue if the write is not confirmed.
 For a system architect handoff, read and use the
 [architecture checkpoint template](references/architecture-checkpoint.md).
 
+For a security/privacy reviewer handoff, read and use the
+[security/privacy checkpoint template](references/security-privacy-checkpoint.md).
+
 ## Workflow
 
 1. Establish a GitHub issue containing outcome, scope, non-goals, acceptance
