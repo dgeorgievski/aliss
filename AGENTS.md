@@ -13,6 +13,26 @@ studies. It is not a diagnostic product and must not process real patient data.
 - Keycloak supplies local OIDC; Docker Compose must work on Apple Silicon macOS.
 - Keep DICOM pixel parsing and native imaging logic outside the workflow service.
 
+## Repository layout
+
+Aliss is a polyglot monorepo. Place each deployable application or service under
+its owning boundary; do not create generic root-level `src/` or service-local
+`tests/` trees.
+
+- Place the F# backend under `services/case-api`.
+- Keep its projects under `services/case-api/src` and its service-local tests
+  under `services/case-api/tests`.
+- Treat Domain, Application, Infrastructure, and CaseApi as internal projects of
+  the case-api service, not independent services.
+- Keep browser and desktop applications under `apps`.
+- Use root `tests/` only for cross-component end-to-end, browser, or security
+  suites.
+- Repository-wide .NET files such as `global.json`, `Directory.Build.props`,
+  `Directory.Packages.props`, and `NuGet.config` may remain at the root.
+- Update build, Compose, CI, scripts, and documentation when moving a component.
+
+See `docs/REPOSITORY-LAYOUT.md` for the canonical tree and placement rules.
+
 ## Select the smallest sufficient workflow
 
 - Use `$prototype-loop` by default for Tier 0 experiments and Tier 1 product
