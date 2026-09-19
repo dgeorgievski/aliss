@@ -16,6 +16,9 @@ agent owns this checkpoint when a specialist role is read-only. Record the role,
 result, reviewed branch and commit, evidence, decisions, residual risks, and one
 next owner and action. Do not continue if the write is not confirmed.
 
+For a system architect handoff, read and use the
+[architecture checkpoint template](references/architecture-checkpoint.md).
+
 ## Workflow
 
 1. Establish a GitHub issue containing outcome, scope, non-goals, acceptance
