@@ -8,6 +8,39 @@ The local Keycloak access token requires exactly one `clinic` and one `role`: `c
 
 Case create and assignment each commit their success audit event in the same PostgreSQL transaction. `(clinic_id, study_uid)` is unique. PostgreSQL conditions assignment on clinic, case ID, state, and version.
 
+## Build, test, and run with the .NET CLI
+
+Install the .NET 10 SDK, then run these commands from the repository root.
+
+Build the API and its tests:
+
+```text
+dotnet build services/case-api/Aliss.CaseApi.slnx
+```
+
+Run the service-local test suite (this also restores and builds by default):
+
+```text
+dotnet test services/case-api/Aliss.CaseApi.slnx
+```
+
+Start the API directly with Kestrel:
+
+```text
+dotnet run --project services/case-api/src/Aliss.CaseApi/Aliss.CaseApi.fsproj -- --urls http://127.0.0.1:8080
+```
+
+In another terminal, verify that it is listening:
+
+```text
+curl http://127.0.0.1:8080/health/live
+```
+
+The health endpoints can run without external services. The default PostgreSQL
+and Keycloak hostnames are for the Docker Compose network, so authenticated
+workflow requests require compatible connection and OIDC settings. Use the
+supported local runbook below for the complete local stack.
+
 ## Apple Silicon local runbook
 
 Docker Desktop on Apple Silicon macOS is the supported runtime. Copy
