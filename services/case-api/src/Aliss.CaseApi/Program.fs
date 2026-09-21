@@ -21,7 +21,7 @@ module Program =
   let identity (ctx: HttpContext) =
     let p = ctx.User
     if not p.Identity.IsAuthenticated then Result.Error "unauthenticated" else
-      let sub = p.FindFirstValue ClaimTypes.NameIdentifier |> Option.ofObj
+      let sub = p.FindFirstValue "sub" |> Option.ofObj
       let clinics = p.FindAll "clinic" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
       let roles = p.FindAll "role" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
       match sub, clinics, roles with
@@ -59,6 +59,7 @@ module Program =
     let builder = WebApplication.CreateBuilder args
     builder.Services.AddHealthChecks() |> ignore
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(fun o ->
+      o.MapInboundClaims <- false
       o.Authority <- builder.Configuration.["Oidc:Authority"]
       o.Audience <- builder.Configuration.["Oidc:Audience"]
       o.RequireHttpsMetadata <- false

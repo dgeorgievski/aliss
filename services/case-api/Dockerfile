@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0.7 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.203 AS build
 WORKDIR /src
 COPY src/Aliss.CaseApi/Aliss.CaseApi.fsproj src/Aliss.CaseApi/
 RUN dotnet restore src/Aliss.CaseApi/Aliss.CaseApi.fsproj
