@@ -18,6 +18,7 @@ local credentials.
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
 ./scripts/seed-passwords.sh
 ./scripts/smoke.sh
+./scripts/verify-case-workflow.sh
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down -v  # removes only the named POC volume
 ```
