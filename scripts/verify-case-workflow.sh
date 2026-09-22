@@ -67,6 +67,7 @@ radiologist_two_token=$(token radiologist-a-2)
 cross_clinic_dispatcher_token=$(token dispatcher-b)
 cross_clinic_token=$(token radiologist-b-1)
 synthetic_uid="2.25.999.$(date +%s).$$"
+concurrent_uid="2.25.998.$(date +%s).$$"
 invalid_uid="2.25.0999.$(date +%s).$$"
 
 cases_before=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")
@@ -103,6 +104,88 @@ create_status=$(request_status "$tmp_dir/create.json" "$clinic_user_token" \
   http://127.0.0.1:8080/api/cases)
 [ "$create_status" = 201 ]
 case_id=$(jq -er .caseId "$tmp_dir/create.json")
+original_case=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select case_id || '|' || clinic_id || '|' || study_uid || '|' || state || '|' || coalesce(assigned_radiologist_subject_id,'') || '|' || created_by_subject_id || '|' || version || '|' || created_at || '|' || updated_at from cases where case_id='$case_id';")
+
+sequential_duplicate_status=$(request_status "$tmp_dir/sequential-duplicate.json" "$clinic_user_token" \
+  -H 'Content-Type: application/json' \
+  -d "{\"studyUid\":\"$synthetic_uid\"}" \
+  http://127.0.0.1:8080/api/cases)
+[ "$sequential_duplicate_status" = 409 ]
+assert_problem "$tmp_dir/sequential-duplicate.json" 409 duplicate-case
+if grep -Fq "$synthetic_uid" "$tmp_dir/sequential-duplicate.json"; then
+  echo "Study UID leaked into the sequential duplicate response." >&2
+  exit 1
+fi
+[ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select case_id || '|' || clinic_id || '|' || study_uid || '|' || state || '|' || coalesce(assigned_radiologist_subject_id,'') || '|' || created_by_subject_id || '|' || version || '|' || created_at || '|' || updated_at from cases where case_id='$case_id';")" = "$original_case" ]
+sequential_case_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from cases where case_id='$case_id';")
+sequential_created_audit_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from audit_events where case_id='$case_id' and action='case.created' and outcome='success' and case_version=1;")
+sequential_assigned_audit_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from audit_events where case_id='$case_id' and action='case.assigned' and outcome='success';")
+[ "$sequential_case_count" = 1 ]
+[ "$sequential_created_audit_count" = 1 ]
+[ "$sequential_assigned_audit_count" = 0 ]
+[ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")" = "$((cases_before + 1))" ]
+[ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from audit_events;")" = "$((audits_before + 1))" ]
+
+cases_before_concurrent=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")
+audits_before_concurrent=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from audit_events;")
+create_concurrent_duplicate() {
+  suffix=$1
+  concurrent_result=$(request_status "$tmp_dir/concurrent-body-$suffix.json" "$clinic_user_token" \
+    -H 'Content-Type: application/json' \
+    -d "{\"studyUid\":\"$concurrent_uid\"}" \
+    http://127.0.0.1:8080/api/cases)
+  printf '%s\n' "$concurrent_result" >"$tmp_dir/concurrent-status-$suffix"
+}
+create_concurrent_duplicate one &
+concurrent_pid_one=$!
+create_concurrent_duplicate two &
+concurrent_pid_two=$!
+create_concurrent_duplicate three &
+concurrent_pid_three=$!
+create_concurrent_duplicate four &
+concurrent_pid_four=$!
+wait "$concurrent_pid_one"
+wait "$concurrent_pid_two"
+wait "$concurrent_pid_three"
+wait "$concurrent_pid_four"
+
+concurrent_statuses=$(cat "$tmp_dir"/concurrent-status-* | sort | tr '\n' ' ')
+[ "$concurrent_statuses" = "201 409 409 409 " ]
+concurrent_case_id=""
+concurrent_successes=0
+concurrent_conflicts=0
+for suffix in one two three four; do
+  concurrent_status=$(cat "$tmp_dir/concurrent-status-$suffix")
+  if [ "$concurrent_status" = 201 ]; then
+    concurrent_successes=$((concurrent_successes + 1))
+    concurrent_case_id=$(jq -er .caseId "$tmp_dir/concurrent-body-$suffix.json")
+  else
+    concurrent_conflicts=$((concurrent_conflicts + 1))
+    assert_problem "$tmp_dir/concurrent-body-$suffix.json" 409 duplicate-case
+  fi
+  if grep -Fq "$concurrent_uid" "$tmp_dir/concurrent-body-$suffix.json"; then
+    echo "Study UID leaked into a simultaneous duplicate response." >&2
+    exit 1
+  fi
+done
+[ "$concurrent_successes" = 1 ]
+[ "$concurrent_conflicts" = 3 ]
+[ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")" = "$((cases_before_concurrent + 1))" ]
+[ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from audit_events;")" = "$((audits_before_concurrent + 1))" ]
+concurrent_case_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from cases where case_id='$concurrent_case_id' and state='awaiting_assignment' and version=1;")
+concurrent_created_audit_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from audit_events where case_id='$concurrent_case_id' and action='case.created' and outcome='success' and case_version=1;")
+concurrent_assigned_audit_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc \
+  "select count(*) from audit_events where case_id='$concurrent_case_id' and action='case.assigned' and outcome='success';")
+[ "$concurrent_case_count" = 1 ]
+[ "$concurrent_created_audit_count" = 1 ]
+[ "$concurrent_assigned_audit_count" = 0 ]
 
 list_status=$(request_status "$tmp_dir/list.json" "$dispatcher_token" \
   'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
@@ -203,16 +286,30 @@ assigned_audit_count=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc 
 [ "$created_audit_count" = 1 ]
 [ "$assigned_audit_count" = 1 ]
 
-compose logs >"$tmp_dir/compose.log"
-if grep -Fq "$synthetic_uid" "$tmp_dir/compose.log" || grep -Fq "$invalid_uid" "$tmp_dir/compose.log"; then
-  echo "Synthetic Study UID leaked into container logs." >&2
-  exit 1
-fi
-for bearer in "$clinic_user_token" "$dispatcher_token" "$administrator_token" "$radiologist_one_token" "$radiologist_two_token" "$cross_clinic_dispatcher_token" "$cross_clinic_token"; do
-  if grep -Fq "$bearer" "$tmp_dir/compose.log"; then
-    echo "Bearer token leaked into container logs." >&2
-    exit 1
+scan_canary() {
+  service=$1
+  category=$2
+  value=$3
+  log_file=$4
+  if [ -n "$value" ] && grep -Fq "$value" "$log_file"; then
+    echo "Sensitive canary detected: service=$service category=$category." >&2
+    return 1
   fi
+}
+
+compose_services=$(compose config --services)
+for service in $compose_services; do
+  service_log="$tmp_dir/compose-$service.log"
+  compose logs "$service" >"$service_log"
+  scan_canary "$service" valid-study-uid "$synthetic_uid" "$service_log"
+  scan_canary "$service" concurrent-study-uid "$concurrent_uid" "$service_log"
+  scan_canary "$service" invalid-study-uid "$invalid_uid" "$service_log"
+  for bearer in "$clinic_user_token" "$dispatcher_token" "$administrator_token" "$radiologist_one_token" "$radiologist_two_token" "$cross_clinic_dispatcher_token" "$cross_clinic_token"; do
+    scan_canary "$service" bearer-token "$bearer" "$service_log"
+  done
+  scan_canary "$service" database-credential "$ALISS_DB_PASSWORD" "$service_log"
+  scan_canary "$service" keycloak-admin-credential "$ALISS_KEYCLOAK_ADMIN_PASSWORD" "$service_log"
+  scan_canary "$service" demo-identity-credential "$ALISS_DEMO_PASSWORD" "$service_log"
 done
 
-echo "workflow-ok auth=401 forbidden=403 invalid-uid=400 create=201 list=200 cross-list=200 preconditions=428/400 administrator=403 cross-assign=404 assignment=$statuses final-version=2 assigned=200 other=403 cross=404 missing=404 audits=1/1 logs=clean"
+echo "workflow-ok auth=401 forbidden=403 invalid-uid=400 create=201 sequential-duplicate=409 sequential-cases=1 sequential-audits=1/0 concurrent-create=$concurrent_statuses concurrent-cases=1 concurrent-audits=1/0 list=200 cross-list=200 preconditions=428/400 administrator=403 cross-assign=404 assignment=$statuses final-version=2 assigned=200 other=403 cross=404 missing=404 primary-final-audits=1/1 services=$(printf '%s' "$compose_services" | tr '\n' ',') logs=clean"
