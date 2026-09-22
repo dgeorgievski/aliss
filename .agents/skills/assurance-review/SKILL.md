@@ -25,6 +25,9 @@ For a security/privacy reviewer handoff, read and use the
 For a developer handoff, read and use the
 [developer checkpoint template](references/developer-checkpoint.md).
 
+For a QAS handoff, read and use the
+[QAS checkpoint template](references/qas-checkpoint.md).
+
 ## Workflow
 
 1. Establish a GitHub issue containing outcome, scope, non-goals, acceptance
