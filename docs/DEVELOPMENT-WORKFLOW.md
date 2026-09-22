@@ -33,6 +33,76 @@ record the Outcome and confirm that Risk and AgentWF remain appropriate.
 No GitHub Project workflow automatically advances an item out of Demo. The
 manual transition is the explicit human learning and promotion decision.
 
+## Coordinator board updates
+
+The coordinating agent in the Codex session is responsible for placing each
+tracked issue in the correct project column after a role finishes. It has
+repository and project access through the authenticated `gh` and `git` CLIs.
+Use `gh` to update project fields; local Git commands do not update a board.
+
+These routine transitions are authorized. Do not stop at a board recommendation
+or ask the human to perform an update the coordinator can execute.
+
+### Transition rules
+
+Completion of one role is not completion of the issue. Evaluate the persisted
+result, remaining gates, and actual next activity.
+
+| Result or activity | Project Status | Next Owner |
+| --- | --- | --- |
+| Idea needs scope, architecture, or pre-implementation decisions | Ideas | Role responsible for the next decision |
+| All required pre-implementation decisions are resolved; implementation can be picked up | Ready | Developer or Prototyper |
+| Developer or Prototyper starts implementation | Building | Implementing role |
+| Implementation is partial or needs code/test remediation | Building | Developer or Prototyper |
+| Developer is ready for independent verification with required evidence | Verifying | QAS or next required reviewer |
+| QAS passes but required Security/Privacy or other verification remains | Verifying | Next required reviewer |
+| QAS or another reviewer finds an implementation defect requiring correction | Building | Developer |
+| All required verification is complete and the outcome is ready for human demonstration | Demo | Human demo owner |
+| Work is blocked by environment, access, or missing evidence without a known implementation defect | Keep current phase | Owner able to remove the blocker |
+
+For a design revision, return to `Ideas` only when the accepted scope or design
+must be reconsidered; do not treat ordinary bug fixing as a new idea. For
+`BLOCKED`, record the blocker in the checkpoint instead of inventing a new
+Status option. Never move out of `Demo` automatically, including to `Ready`,
+`Done`, or `Discarded`.
+
+Apply only the gates required by the selected workflow and accepted scope/risk
+decisions. Do not reopen accepted Stage 2 deferrals as new Stage 1 gates.
+A merged PR alone is not evidence for moving an issue to `Demo` or `Done`.
+
+### Persist, update, verify, hand off
+
+1. Read the role result and current issue/project state. Resolve the intended
+   project, exact issue item, Status field, and destination option from live
+   metadata. The Stage 1 board is
+   [project 1](https://github.com/users/dgeorgievski/projects/1).
+   Match the issue by repository and issue URL, not title or a similarly named PR.
+2. Persist the complete checkpoint required by the selected workflow on the
+   issue and confirm its comment URL. The coordinator publishes for read-only
+   specialists. Include the next owner, next action, and intended transition.
+3. Use `gh project` commands or `gh api graphql` to set the resolved Status
+   option and the project's `Owner` field. Discover IDs rather than hardcoding
+   project-item, field, or option IDs; consult CLI help as needed. If the issue
+   is absent from the intended board, add that issue and resolve its item ID.
+4. Preserve unrelated project fields. Keep `AgentWF` and `Risk` consistent
+   with the accepted decision; do not silently reclassify risk or set a human
+   demo `Outcome`. Role names in `Owner` are not GitHub user assignees.
+5. Re-read the item and verify Status and Owner. If already correct, record a
+   verified no-op. If the state changed concurrently, reconcile with the latest
+   checkpoint/human decision rather than overwriting blindly.
+6. Record the confirmed transition and next owner with the checkpoint (a brief
+   amendment or follow-up is sufficient), then complete the handoff. Report
+   the checkpoint URL and actual board state in the final response.
+
+Checkpoint persistence must precede board advancement. If persistence or a
+project update fails, retain the evidence, report which writes succeeded and
+which failed, and identify the exact permission/tool blocker. Do not claim the
+issue moved or start the next role until the required writes are confirmed.
+Do not request new credentials or change permissions to work around a failure.
+
+This responsibility does not grant authority to merge a PR, deploy, close an
+issue, or bypass the Manual Demo policy.
+
 ## Risk tiers and routing
 
 | Tier | Typical work | Required workflow | Roles |
@@ -58,9 +128,10 @@ Large disposable UI experiments can be low risk.
 ## Checkpoints
 
 Tier 0 work may remain local and disposable. Tier 1 and above should use the Aliss
-work-item issue form. Do not require a comment after every role handoff. Instead,
-record a checkpoint when scope or tier changes, work is blocked, a session ends
-unfinished, assurance completes, or a milestone is handed to a human.
+work-item issue form. For tracked work, persist a role-completion checkpoint before a board update or
+handoff, using the selected workflow's template where available. Also record a
+checkpoint when scope or tier changes, work is blocked, or a session ends
+unfinished. Reuse the role's complete result rather than duplicating it.
 
 A useful checkpoint includes the risk tier, target branch and commit, acceptance
 progress, exact evidence, decisions, shortcuts, residual risks, and one next

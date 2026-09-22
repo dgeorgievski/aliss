@@ -91,6 +91,24 @@ PR does not modify anyone's home-directory configuration.
 
 See the [official auto-review documentation](https://learn.chatgpt.com/docs/sandboxing/auto-review).
 
+## Coordinator board ownership
+
+The coordinating agent owns GitHub Project status updates after each task role
+finishes. Use the session's authenticated `gh` CLI to perform the update, not
+merely recommend a column to the human. Routine workflow-conforming board updates
+are authorized and do not require a separate confirmation.
+
+Persist and confirm the role's checkpoint first, then apply the transition in
+`docs/DEVELOPMENT-WORKFLOW.md`, verify the resulting project fields, and only
+then complete the handoff. Read-only specialist roles return evidence to the
+coordinator, who performs the external writes. Keep the `Owner` field aligned
+with the next responsible role; `AgentWF` names the agentic workflow.
+
+Never move an item out of `Demo`: that remains a human-only decision. Board
+authority does not authorize merge, deployment, issue closure, or permission
+changes. If an update is blocked, report the checkpoint URL, current and intended
+status, and exact blocker; do not claim that the handoff is complete.
+
 ## Working rules
 
 - Prefer a thin vertical slice that produces observable learning.
