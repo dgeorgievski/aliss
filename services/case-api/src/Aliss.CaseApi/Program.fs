@@ -72,20 +72,23 @@ module Program =
     app.MapHealthChecks "/health/ready" |> ignore
     app.MapPost("/api/cases", Func<HttpContext, CreateCaseDto, IResult>(fun ctx dto ->
       match identity ctx with
-      | Ok actor when actor.Role = ClinicUser && Domain.validateStudyUid dto.studyUid ->
-        try
-          use conn = openConn app.Configuration
-          use tx = conn.BeginTransaction()
-          let id = Guid.NewGuid()
-          use cmd = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,state,created_by_subject_id,version) values (@id,@clinic,@uid,'awaiting_assignment',@creator,1)", conn, tx)
-          cmd.Parameters.AddWithValue("id",id)|>ignore; cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore; cmd.Parameters.AddWithValue("uid",dto.studyUid)|>ignore; cmd.Parameters.AddWithValue("creator",actor.Subject)|>ignore
-          cmd.ExecuteNonQuery() |> ignore
+      | Error _ -> problem 401 "invalid-identity" ctx
+      | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
+      | Ok _ when not (Domain.validateStudyUid dto.studyUid) -> problem 400 "invalid-study-uid" ctx
+      | Ok actor ->
+        use conn = openConn app.Configuration
+        use tx = conn.BeginTransaction()
+        let id = Guid.NewGuid()
+        use cmd = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,state,created_by_subject_id,version) values (@id,@clinic,@uid,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", conn, tx)
+        cmd.Parameters.AddWithValue("id",id)|>ignore; cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore; cmd.Parameters.AddWithValue("uid",dto.studyUid)|>ignore; cmd.Parameters.AddWithValue("creator",actor.Subject)|>ignore
+        if cmd.ExecuteNonQuery() = 0 then
+          tx.Rollback()
+          problem 409 "duplicate-case" ctx
+        else
           addAudit tx actor.Clinic id actor.Subject "case.created" "success" 1L |> Task.WaitAll
           tx.Commit()
           Results.Created($"/api/cases/{id}", {| caseId=id; state="AwaitingAssignment"; version=1 |}) :> IResult
-        with :? PostgresException as e when e.SqlState = "23505" -> problem 409 "duplicate-case" ctx
-      | Ok _ -> problem 403 "forbidden" ctx
-      | Error _ -> problem 401 "invalid-identity" ctx)) |> ignore
+      )) |> ignore
     app.MapGet("/api/cases", Func<HttpContext, IResult>(fun ctx ->
       match identity ctx with
       | Ok actor when actor.Role = Dispatcher ->

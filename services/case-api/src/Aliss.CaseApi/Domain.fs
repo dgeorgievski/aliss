@@ -18,10 +18,15 @@ type Case = {
 }
 
 module Domain =
-  let private uidChars (value: string) = value |> Seq.forall (fun c -> Char.IsDigit c || c = '.')
+  let private validUidComponent (segment: string) =
+    segment.Length > 0 &&
+    segment |> Seq.forall (fun c -> c >= '0' && c <= '9') &&
+    (segment.Length = 1 || segment[0] <> '0')
+
   let validateStudyUid (value: string) =
-    not (String.IsNullOrWhiteSpace value) && value.Length <= 64 && uidChars value &&
-    not (value.StartsWith ".") && not (value.EndsWith ".") && not (value.Contains "..")
+    not (String.IsNullOrWhiteSpace value) &&
+    value.Length <= 64 &&
+    value.Split('.') |> Array.forall validUidComponent
 
   let assign subject caseItem =
     match caseItem.State with
