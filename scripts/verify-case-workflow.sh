@@ -18,7 +18,7 @@ token() {
     -d grant_type=password \
     --data-urlencode "username=$1" \
     --data-urlencode "password=$ALISS_DEMO_PASSWORD" \
-    http://127.0.0.1:8081/realms/aliss/protocol/openid-connect/token |
+    http://127.0.0.2:8081/realms/aliss/protocol/openid-connect/token |
     jq -er .access_token
 }
 request_status() {
@@ -57,7 +57,7 @@ tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/aliss-workflow.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 
 wait_for_http "case API readiness" http://127.0.0.1:8080/health/ready
-wait_for_http "Keycloak discovery" http://127.0.0.1:8081/realms/aliss/.well-known/openid-configuration
+wait_for_http "Keycloak discovery" http://127.0.0.2:8081/realms/aliss/.well-known/openid-configuration
 
 clinic_user_token=$(token clinic-user-a)
 dispatcher_token=$(token dispatcher-a)
@@ -190,12 +190,12 @@ concurrent_assigned_audit_count=$(compose exec -T postgres psql -U aliss_app -d 
 list_status=$(request_status "$tmp_dir/list.json" "$dispatcher_token" \
   'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
 [ "$list_status" = 200 ]
-jq -e --arg case_id "$case_id" 'any(.[]; (.caseId | tostring) == $case_id)' "$tmp_dir/list.json" >/dev/null
+jq -e --arg case_id "$case_id" 'any(.items[]; (.caseId | tostring) == $case_id)' "$tmp_dir/list.json" >/dev/null
 
 cross_list_status=$(request_status "$tmp_dir/cross-list.json" "$cross_clinic_dispatcher_token" \
   'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
 [ "$cross_list_status" = 200 ]
-jq -e --arg case_id "$case_id" 'all(.[]; (.caseId | tostring) != $case_id)' "$tmp_dir/cross-list.json" >/dev/null
+jq -e --arg case_id "$case_id" 'all(.items[]; (.caseId | tostring) != $case_id)' "$tmp_dir/cross-list.json" >/dev/null
 
 missing_precondition_status=$(request_status "$tmp_dir/missing-precondition.json" "$dispatcher_token" \
   -X PUT \

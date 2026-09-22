@@ -4,7 +4,15 @@ This is a local synthetic-data workflow API. It intentionally excludes DICOM, Or
 
 The local Keycloak access token requires exactly one `clinic` and one `role`: `clinic-user`, `dispatcher`, `radiologist`, or `administrator`. The immutable `sub` is the authorization key. `administrator` cannot assign cases. The only transition is `AwaitingAssignment -> Assigned`.
 
-`POST /api/cases` accepts a synthetic DICOM UID. `GET /api/cases?state=awaiting-assignment` is Dispatcher-only and omits the UID. `PUT /api/cases/{id}/assignment` requires `If-Match: "version"` and an eligible immutable subject ID (for example `10000000-0000-0000-0000-000000000001`), returns `204`, and supplies the new ETag. `GET /api/cases/{id}` is assigned-radiologist-only. Cross-clinic and nonexistent case IDs return the same generic 404 response. The UID is neither a route nor an authorization value and is omitted from logs and audit rows.
+`POST /api/cases` accepts a synthetic DICOM UID. The bearer-only `/api/*`
+routes and cookie-only `/bff/*` routes expose the same role-scoped workflow.
+Dispatcher and radiologist discovery is bounded and cursor-paginated; the BFF
+requires exact-origin antiforgery validation for mutations. Assignment requires
+`If-Match: "version"` and an eligible immutable subject ID, returns `204`, and
+supplies the new ETag. Case detail is assigned-radiologist-only. Cross-clinic
+and nonexistent case IDs return the same generic 404 response. The UID is
+neither a route nor an authorization value and is omitted from logs and audit
+rows.
 
 Two concurrent assignment attempts using the same current ETag produce one
 `204` winner and one `409` invalid-transition response after the winner commits.
@@ -29,34 +37,24 @@ Run the service-local test suite (this also restores and builds by default):
 dotnet test services/case-api/Aliss.CaseApi.slnx
 ```
 
-Start the API directly with Kestrel:
-
-```text
-dotnet run --project services/case-api/src/Aliss.CaseApi/Aliss.CaseApi.fsproj -- --urls http://127.0.0.1:8080
-```
-
-In another terminal, verify that it is listening:
-
-```text
-curl http://127.0.0.1:8080/health/live
-```
-
-The health endpoints can run without external services. The default PostgreSQL
-and Keycloak hostnames are for the Docker Compose network, so authenticated
-workflow requests require compatible connection and OIDC settings. Use the
-supported local runbook below for the complete local stack.
+The API fails closed unless the reviewed Development-only browser origins,
+injected secrets, PostgreSQL, and Keycloak endpoints are present. Use the
+supported Compose runbook rather than launching this service in isolation.
 
 ## Apple Silicon local runbook
 
 Docker Desktop on Apple Silicon macOS is the supported runtime. Copy
 `deploy/local/.env.example` to untracked `deploy/local/.env` and set all four
-local credentials.
+local credentials, then run `./scripts/ensure-local-browser-secrets.sh` to
+create the two browser-only secrets without printing them.
 
 ```text
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
 ./scripts/seed-passwords.sh
 ./scripts/smoke.sh
+./scripts/verify-browser-security.sh
 ./scripts/verify-case-workflow.sh
+./scripts/scan-local-logs.sh
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down -v  # removes only the named POC volume
 ```
@@ -66,4 +64,7 @@ Pull requests targeting `master` run the stable
 the same Compose verifier with disposable credentials and an isolated Compose
 project. A passing Linux CI run does not establish macOS or ARM64 compatibility.
 
-Only API and Keycloak bind to loopback. PostgreSQL has no host port. Never enter real or unknown data, credentials, or tokens in source, logs, or evidence.
+Only the portal edge on `127.0.0.1:8080` and Keycloak on
+`127.0.0.2:8081` bind to loopback. The API and PostgreSQL have no host ports.
+Never enter real or unknown data, credentials, or tokens in source, logs, or
+evidence.

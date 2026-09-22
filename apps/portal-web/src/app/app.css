@@ -1,0 +1,69 @@
+:root {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  color: #17212b;
+  background: #f5f7fa;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 1rem;
+}
+header form {
+  margin-left: auto;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}
+section {
+  background: white;
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  border-radius: 0.5rem;
+}
+form,
+.case-list li {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 40rem;
+}
+input,
+select,
+button {
+  font: inherit;
+  padding: 0.65rem;
+}
+button {
+  width: fit-content;
+  cursor: pointer;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 0.2rem solid #155eef;
+  outline-offset: 0.15rem;
+}
+[role="alert"] {
+  color: #b42318;
+}
+.case-list {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1rem;
+}
+.case-list li {
+  border: 1px solid #cbd5e1;
+  padding: 1rem;
+}

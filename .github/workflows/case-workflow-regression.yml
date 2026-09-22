@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_DEMO_PASSWORD; do
+          for name in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_DEMO_PASSWORD ALISS_PORTAL_BFF_CLIENT_SECRET ALISS_CURSOR_KEY; do
             value="$(openssl rand -hex 24)"
             echo "::add-mask::$value"
             printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
@@ -48,6 +48,8 @@ jobs:
             printf 'ALISS_KEYCLOAK_ADMIN_USER=%s\n' "$ALISS_KEYCLOAK_ADMIN_USER"
             printf 'ALISS_KEYCLOAK_ADMIN_PASSWORD=%s\n' "$ALISS_KEYCLOAK_ADMIN_PASSWORD"
             printf 'ALISS_DEMO_PASSWORD=%s\n' "$ALISS_DEMO_PASSWORD"
+            printf 'ALISS_PORTAL_BFF_CLIENT_SECRET=%s\n' "$ALISS_PORTAL_BFF_CLIENT_SECRET"
+            printf 'ALISS_CURSOR_KEY=%s\n' "$ALISS_CURSOR_KEY"
           } > deploy/local/.env
 
       - name: Run focused unit tests
@@ -61,6 +63,12 @@ jobs:
 
       - name: Verify production path
         run: ./scripts/verify-case-workflow.sh
+
+      - name: Verify browser security boundary
+        run: ./scripts/verify-browser-security.sh
+
+      - name: Scan local logs for credentials
+        run: ./scripts/scan-local-logs.sh
 
       - name: Clean isolated Compose resources
         if: always()

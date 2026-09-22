@@ -2,155 +2,469 @@ namespace Aliss.CaseApi
 
 open System
 open System.Data
+open System.Net.Http
 open System.Security.Claims
 open System.Threading.Tasks
-open Microsoft.AspNetCore.Builder
-open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Antiforgery
+open Microsoft.AspNetCore.Authentication
+open Microsoft.AspNetCore.Authentication.Cookies
 open Microsoft.AspNetCore.Authentication.JwtBearer
-open Microsoft.Extensions.DependencyInjection
+open Microsoft.AspNetCore.Authentication.OpenIdConnect
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Hosting
+open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.Configuration
+open Microsoft.Extensions.DependencyInjection
+open Microsoft.Extensions.Hosting
+open Microsoft.IdentityModel.Protocols.OpenIdConnect
+open Microsoft.IdentityModel.Tokens
 open Npgsql
 
 type CreateCaseDto = { studyUid: string }
 type AssignDto = { radiologistSubjectId: string }
 
 module Program =
+  let portalScheme = "PortalCookie"
+  let bearerScheme = JwtBearerDefaults.AuthenticationScheme
+  let oidcScheme = OpenIdConnectDefaults.AuthenticationScheme
+
   let problem status code (ctx: HttpContext) =
     Results.Problem(statusCode = status, title = "Request could not be completed", extensions = dict [ "code", box code; "correlationId", box ctx.TraceIdentifier ])
 
-  let identity (ctx: HttpContext) =
-    let p = ctx.User
-    if not p.Identity.IsAuthenticated then Result.Error "unauthenticated" else
-      let sub = p.FindFirstValue "sub" |> Option.ofObj
-      let clinics = p.FindAll "clinic" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
-      let roles = p.FindAll "role" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
-      match sub, clinics, roles with
-      | Some s, [clinic], [role] ->
-        match Domain.parseRole role with Some r when s.Length <= 128 && clinic.Length <= 64 -> Result.Ok { Subject=s; Clinic=clinic; Role=r } | _ -> Result.Error "invalid-claims"
-      | _ -> Result.Error "invalid-claims"
+  let identityFromPrincipal (principal: ClaimsPrincipal) =
+    if isNull principal || isNull principal.Identity || not principal.Identity.IsAuthenticated then Error "unauthenticated" else
+      let subject = principal.FindFirstValue "sub" |> Option.ofObj
+      let clinics = principal.FindAll "clinic" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
+      let roles = principal.FindAll "role" |> Seq.map _.Value |> Seq.distinct |> Seq.toList
+      match subject, clinics, roles with
+      | Some value, [ clinic ], [ role ] ->
+        match Domain.parseRole role with
+        | Some parsed when value.Length > 0 && value.Length <= 128 && clinic.Length > 0 && clinic.Length <= 64 -> Ok { Subject = value; Clinic = clinic; Role = parsed }
+        | _ -> Error "invalid-claims"
+      | _ -> Error "invalid-claims"
+
+  let authenticate scheme (ctx: HttpContext) =
+    let result = ctx.AuthenticateAsync(scheme).GetAwaiter().GetResult()
+    if result.Succeeded then
+      ctx.User <- result.Principal
+      identityFromPrincipal result.Principal
+    else Error "unauthenticated"
 
   let openConn (config: IConfiguration) =
-    let c = new NpgsqlConnection(config.GetConnectionString "cases")
-    c.Open()
-    c
+    let connection = new NpgsqlConnection(config.GetConnectionString "cases")
+    connection.Open()
+    connection
 
-  let addAudit (tx: NpgsqlTransaction) clinic caseId actor action outcome version =
-    task {
-      use cmd = new NpgsqlCommand("insert into audit_events(event_id, clinic_id, case_id, actor_subject_id, action, outcome, case_version, correlation_id) values (@id,@clinic,@case,@actor,@action,@outcome,@version,@correlation)", tx.Connection, tx)
-      cmd.Parameters.AddWithValue("id", Guid.NewGuid()) |> ignore
-      cmd.Parameters.AddWithValue("clinic", clinic) |> ignore
-      cmd.Parameters.AddWithValue("case", caseId) |> ignore
-      cmd.Parameters.AddWithValue("actor", actor) |> ignore
-      cmd.Parameters.AddWithValue("action", action) |> ignore
-      cmd.Parameters.AddWithValue("outcome", outcome) |> ignore
-      cmd.Parameters.AddWithValue("version", version) |> ignore
-      cmd.Parameters.AddWithValue("correlation", Guid.NewGuid().ToString("N")) |> ignore
-      let! _ = cmd.ExecuteNonQueryAsync()
-      return ()
-    }
+  let addAudit (tx: NpgsqlTransaction) clinic caseId actor action outcome version correlationId =
+    use command = new NpgsqlCommand("insert into audit_events(event_id, clinic_id, case_id, actor_subject_id, action, outcome, case_version, correlation_id) values (@id,@clinic,@case,@actor,@action,@outcome,@version,@correlation)", tx.Connection, tx)
+    command.Parameters.AddWithValue("id", Guid.NewGuid()) |> ignore
+    command.Parameters.AddWithValue("clinic", clinic) |> ignore
+    command.Parameters.AddWithValue("case", caseId) |> ignore
+    command.Parameters.AddWithValue("actor", actor) |> ignore
+    command.Parameters.AddWithValue("action", action) |> ignore
+    command.Parameters.AddWithValue("outcome", outcome) |> ignore
+    command.Parameters.AddWithValue("version", version) |> ignore
+    command.Parameters.AddWithValue("correlation", correlationId) |> ignore
+    command.ExecuteNonQuery() |> ignore
 
-  let private caseFromReader (r: IDataRecord) =
-    let assignee = if r.IsDBNull 3 then None else Some (r.GetString 3)
-    let state = if r.GetString 2 = "assigned" then Assigned assignee.Value else AwaitingAssignment
-    { Id=r.GetGuid 0; Clinic=r.GetString 1; StudyUid=r.GetString 4; State=state; Creator=r.GetString 5; Version=r.GetInt64 6 }
+  let private caseFromReader (reader: IDataRecord) =
+    let assignee = if reader.IsDBNull 3 then None else Some(reader.GetString 3)
+    let state = if reader.GetString 2 = "assigned" then Assigned assignee.Value else AwaitingAssignment
+    { Id = reader.GetGuid 0; Clinic = reader.GetString 1; StudyUid = reader.GetString 4; State = state; Creator = reader.GetString 5; Version = reader.GetInt64 6 }
+
+  let tryReadJson<'T> (ctx: HttpContext) =
+    try
+      let value = ctx.Request.ReadFromJsonAsync<'T>().GetAwaiter().GetResult()
+      if isNull (box value) then None else Some value
+    with _ -> None
+
+  let validMutationRequest (antiforgery: IAntiforgery) (ctx: HttpContext) =
+    not (isNull ctx.Request.ContentType)
+    && ctx.Request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)
+    && BrowserSecurity.isExpectedOrigin ctx
+    && (try antiforgery.ValidateRequestAsync(ctx).GetAwaiter().GetResult(); true with _ -> false)
+
+  let validFormRequest (antiforgery: IAntiforgery) (ctx: HttpContext) =
+    not (isNull ctx.Request.ContentType)
+    && ctx.Request.ContentType.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase)
+    && BrowserSecurity.isExpectedOrigin ctx
+    && (try antiforgery.ValidateRequestAsync(ctx).GetAwaiter().GetResult(); true with _ -> false)
+
+  let parseLimit (ctx: HttpContext) =
+    let raw = ctx.Request.Query.["limit"].ToString()
+    if String.IsNullOrEmpty raw then Some 25
+    else match Int32.TryParse raw with | true, value when value >= 1 && value <= 50 -> Some value | _ -> None
+
+  let private roleName = function
+    | ClinicUser -> "clinic-user" | Dispatcher -> "dispatcher" | Radiologist -> "radiologist" | Administrator -> "administrator"
+
+  let tryCursor (codec: CursorCodec) operation (actor: Identity) (ctx: HttpContext) =
+    let raw = ctx.Request.Query.["cursor"].ToString()
+    if String.IsNullOrEmpty raw then Ok None
+    else match codec.TryDecode(raw, operation, actor.Clinic, actor.Subject, roleName actor.Role) with | Some position -> Ok(Some position) | None -> Error()
+
+  let cursor (codec: CursorCodec) operation (actor: Identity) position =
+    codec.Encode { operation = operation; clinic = actor.Clinic; subject = actor.Subject; role = roleName actor.Role; position = position; issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }
+
+  let createCase config scheme antiforgery isBff (ctx: HttpContext) =
+    if isBff && not (validMutationRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx else
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if isBff then "session-expired" else "invalid-identity") ctx
+    | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      match tryReadJson<CreateCaseDto> ctx with
+      | None -> problem 400 "invalid-request" ctx
+      | Some dto when not (Domain.validateStudyUid dto.studyUid) -> problem 400 "invalid-study-uid" ctx
+      | Some dto ->
+        try
+          use connection = openConn config
+          use transaction = connection.BeginTransaction()
+          let caseId = Guid.NewGuid()
+          use command = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,state,created_by_subject_id,version) values (@id,@clinic,@uid,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", connection, transaction)
+          command.Parameters.AddWithValue("id", caseId) |> ignore
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("uid", dto.studyUid) |> ignore
+          command.Parameters.AddWithValue("creator", actor.Subject) |> ignore
+          if command.ExecuteNonQuery() = 0 then
+            transaction.Rollback()
+            problem 409 "duplicate-case" ctx
+          else
+            addAudit transaction actor.Clinic caseId actor.Subject "case.created" "success" 1L ctx.TraceIdentifier
+            transaction.Commit()
+            Results.Created($"/bff/cases/{caseId}", {| caseId = caseId; state = "AwaitingAssignment"; version = 1L |}) :> IResult
+        with _ -> problem 503 "persistence-unavailable" ctx
+
+  let awaitingCases config codec scheme (ctx: HttpContext) =
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if scheme = portalScheme then "session-expired" else "invalid-identity") ctx
+    | Ok actor when actor.Role <> Dispatcher -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      match parseLimit ctx, tryCursor codec "awaiting-cases" actor ctx with
+      | None, _ -> problem 400 "invalid-limit" ctx
+      | _, Error _ -> problem 400 "invalid-cursor" ctx
+      | Some limit, Ok position ->
+        try
+          let afterTime, afterId =
+            match position with
+            | Some value -> match value.Split('|') with | [| timestamp; caseId |] -> DateTimeOffset.Parse(timestamp), Guid.Parse(caseId) | _ -> raise (FormatException())
+            | None -> DateTimeOffset.MinValue, Guid.Empty
+          use connection = openConn config
+          use command = new NpgsqlCommand("select case_id,version,created_at from cases where clinic_id=@clinic and state='awaiting_assignment' and (created_at,case_id)>(@after,@after_id) order by created_at,case_id limit @take", connection)
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("after", afterTime) |> ignore
+          command.Parameters.AddWithValue("after_id", afterId) |> ignore
+          command.Parameters.AddWithValue("take", limit + 1) |> ignore
+          use reader = command.ExecuteReader()
+          let rows = ResizeArray<Guid * int64 * DateTimeOffset>()
+          while reader.Read() do rows.Add((reader.GetGuid 0, reader.GetInt64 1, reader.GetFieldValue<DateTimeOffset> 2))
+          let visible = rows |> Seq.truncate limit |> Seq.toArray
+          let next =
+            if rows.Count > limit then
+              let caseId, _, createdAt = visible[visible.Length - 1]
+              Some(cursor codec "awaiting-cases" actor ($"{createdAt:O}|{caseId}"))
+            else None
+          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "AwaitingAssignment"; version = version |}); nextCursor = next |}) :> IResult
+        with
+        | :? FormatException -> problem 400 "invalid-cursor" ctx
+        | _ -> problem 503 "persistence-unavailable" ctx
+
+  let assignmentTargets config codec scheme (ctx: HttpContext) =
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if scheme = portalScheme then "session-expired" else "invalid-identity") ctx
+    | Ok actor when actor.Role <> Dispatcher -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      match parseLimit ctx, tryCursor codec "assignment-targets" actor ctx with
+      | None, _ -> problem 400 "invalid-limit" ctx
+      | _, Error _ -> problem 400 "invalid-cursor" ctx
+      | Some limit, Ok position ->
+        try
+          let afterLabel, afterSubject =
+            match position with
+            | Some value -> match value.Split('|') with | [| label; subject |] -> label, subject | _ -> raise (FormatException())
+            | None -> "", ""
+          use connection = openConn config
+          use command = new NpgsqlCommand("select subject_id,display_label from assignment_directory where clinic_id=@clinic and active=true and role='radiologist' and (display_label,subject_id)>(@label,@subject) order by display_label,subject_id limit @take", connection)
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("label", afterLabel) |> ignore
+          command.Parameters.AddWithValue("subject", afterSubject) |> ignore
+          command.Parameters.AddWithValue("take", limit + 1) |> ignore
+          use reader = command.ExecuteReader()
+          let rows = ResizeArray<string * string>()
+          while reader.Read() do rows.Add((reader.GetString 0, reader.GetString 1))
+          let visible = rows |> Seq.truncate limit |> Seq.toArray
+          let next = if rows.Count > limit then let subject, label = visible[visible.Length - 1] in Some(cursor codec "assignment-targets" actor ($"{label}|{subject}")) else None
+          Results.Ok({| items = visible |> Array.map (fun (subjectId, displayLabel) -> {| subjectId = subjectId; displayLabel = displayLabel |}); nextCursor = next |}) :> IResult
+        with
+        | :? FormatException -> problem 400 "invalid-cursor" ctx
+        | _ -> problem 503 "persistence-unavailable" ctx
+
+  let assignedCases config codec scheme (ctx: HttpContext) =
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if scheme = portalScheme then "session-expired" else "invalid-identity") ctx
+    | Ok actor when actor.Role <> Radiologist -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      match parseLimit ctx, tryCursor codec "assigned-cases" actor ctx with
+      | None, _ -> problem 400 "invalid-limit" ctx
+      | _, Error _ -> problem 400 "invalid-cursor" ctx
+      | Some limit, Ok position ->
+        try
+          let afterTime, afterId =
+            match position with
+            | Some value -> match value.Split('|') with | [| timestamp; caseId |] -> DateTimeOffset.Parse(timestamp), Guid.Parse(caseId) | _ -> raise (FormatException())
+            | None -> DateTimeOffset.MinValue, Guid.Empty
+          use connection = openConn config
+          use command = new NpgsqlCommand("select case_id,version,created_at from cases where clinic_id=@clinic and state='assigned' and assigned_radiologist_subject_id=@subject and (created_at,case_id)>(@after,@after_id) order by created_at,case_id limit @take", connection)
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("subject", actor.Subject) |> ignore
+          command.Parameters.AddWithValue("after", afterTime) |> ignore
+          command.Parameters.AddWithValue("after_id", afterId) |> ignore
+          command.Parameters.AddWithValue("take", limit + 1) |> ignore
+          use reader = command.ExecuteReader()
+          let rows = ResizeArray<Guid * int64 * DateTimeOffset>()
+          while reader.Read() do rows.Add((reader.GetGuid 0, reader.GetInt64 1, reader.GetFieldValue<DateTimeOffset> 2))
+          let visible = rows |> Seq.truncate limit |> Seq.toArray
+          let next = if rows.Count > limit then let caseId, _, createdAt = visible[visible.Length - 1] in Some(cursor codec "assigned-cases" actor ($"{createdAt:O}|{caseId}")) else None
+          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "Assigned"; version = version |}); nextCursor = next |}) :> IResult
+        with
+        | :? FormatException -> problem 400 "invalid-cursor" ctx
+        | _ -> problem 503 "persistence-unavailable" ctx
+
+  let assignCase config scheme antiforgery isBff caseId (ctx: HttpContext) =
+    if isBff && not (validMutationRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx else
+    let tag = ctx.Request.Headers.IfMatch.ToString()
+    let version = match Int64.TryParse(tag.Trim('"')) with | true, value when value > 0L -> Some value | _ -> None
+    match authenticate scheme ctx, tag, version with
+    | _, "", _ -> problem 428 "precondition-required" ctx
+    | _, _, None -> problem 400 "invalid-etag" ctx
+    | Error _, _, _ -> problem 401 (if isBff then "session-expired" else "invalid-identity") ctx
+    | Ok actor, _, _ when actor.Role <> Dispatcher -> problem 403 "forbidden" ctx
+    | Ok actor, _, Some expected ->
+      match tryReadJson<AssignDto> ctx with
+      | None -> problem 400 "invalid-request" ctx
+      | Some dto ->
+        try
+          use connection = openConn config
+          use transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted)
+          use eligible = new NpgsqlCommand("select 1 from assignment_directory where subject_id=@subject and clinic_id=@clinic and active=true and role='radiologist' for share", connection, transaction)
+          eligible.Parameters.AddWithValue("subject", dto.radiologistSubjectId) |> ignore
+          eligible.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          if isNull (eligible.ExecuteScalar()) then
+            transaction.Rollback()
+            problem 403 "invalid-assignment-target" ctx
+          else
+            use command = new NpgsqlCommand("update cases set state='assigned',assigned_radiologist_subject_id=@assignee,version=version+1,updated_at=now() where case_id=@id and clinic_id=@clinic and state='awaiting_assignment' and version=@version", connection, transaction)
+            command.Parameters.AddWithValue("id", caseId) |> ignore
+            command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+            command.Parameters.AddWithValue("assignee", dto.radiologistSubjectId) |> ignore
+            command.Parameters.AddWithValue("version", expected) |> ignore
+            if command.ExecuteNonQuery() = 1 then
+              addAudit transaction actor.Clinic caseId actor.Subject "case.assigned" "success" (expected + 1L) ctx.TraceIdentifier
+              transaction.Commit()
+              ctx.Response.Headers.ETag <- $"\"{expected + 1L}\""
+              Results.NoContent() :> IResult
+            else
+              transaction.Rollback()
+              use check = new NpgsqlCommand("select version,state from cases where case_id=@id and clinic_id=@clinic", connection)
+              check.Parameters.AddWithValue("id", caseId) |> ignore
+              check.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+              use reader = check.ExecuteReader()
+              if not (reader.Read()) then problem 404 "case-not-found" ctx
+              elif reader.GetString(1) <> "awaiting_assignment" then problem 409 "invalid-transition" ctx
+              else problem 412 "stale-etag" ctx
+        with _ -> problem 503 "persistence-unavailable" ctx
+    | _ -> problem 400 "invalid-etag" ctx
+
+  let caseDetail config scheme caseId (ctx: HttpContext) =
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if scheme = portalScheme then "session-expired" else "invalid-identity") ctx
+    | Ok actor ->
+      try
+        use connection = openConn config
+        use command = new NpgsqlCommand("select case_id,clinic_id,state,assigned_radiologist_subject_id,study_uid,created_by_subject_id,version from cases where case_id=@id and clinic_id=@clinic", connection)
+        command.Parameters.AddWithValue("id", caseId) |> ignore
+        command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+        use reader = command.ExecuteReader()
+        if not (reader.Read()) then problem 404 "case-not-found" ctx else
+          let caseItem = caseFromReader reader
+          match actor.Role, caseItem.State with
+          | Radiologist, Assigned assignee when assignee = actor.Subject -> Results.Ok({| caseId = caseItem.Id; state = "Assigned"; version = caseItem.Version |}) :> IResult
+          | _ -> problem 403 "forbidden" ctx
+      with _ -> problem 503 "persistence-unavailable" ctx
+
+  let settings (configuration: IConfiguration) = {
+    PortalOrigin = configuration.["Browser:PortalOrigin"]
+    KeycloakOrigin = configuration.["Browser:KeycloakOrigin"]
+    PublicIssuer = configuration.["Browser:PublicIssuer"]
+    InternalIssuer = configuration.["Browser:InternalIssuer"]
+    ClientId = configuration.["Browser:ClientId"]
+    ClientSecret = configuration.["Browser:ClientSecret"]
+    CursorKey = configuration.["Browser:CursorKey"]
+  }
 
   [<EntryPoint>]
   let main args =
     let builder = WebApplication.CreateBuilder args
+    let validated =
+      match BrowserSecurity.validateSettings (builder.Environment.IsDevelopment()) (settings builder.Configuration) with
+      | Ok value -> value
+      | Error reason -> raise (InvalidOperationException reason)
+    let ticketStore = BoundedTicketStore(128, TimeSpan.FromMinutes 15.0)
+    let challengeStore = BoundedExpiringStore<string>(64, TimeSpan.FromMinutes 5.0)
+    let cursorCodec = CursorCodec(validated.CursorKey)
+
     builder.Services.AddHealthChecks() |> ignore
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(fun o ->
-      o.MapInboundClaims <- false
-      o.Authority <- builder.Configuration.["Oidc:Authority"]
-      o.Audience <- builder.Configuration.["Oidc:Audience"]
-      o.RequireHttpsMetadata <- false
-      o.TokenValidationParameters.NameClaimType <- "sub"
-      o.TokenValidationParameters.RoleClaimType <- "role") |> ignore
+    builder.Services.AddAntiforgery(fun options ->
+      options.Cookie.Name <- "aliss.portal.csrf"
+      options.Cookie.HttpOnly <- true
+      options.Cookie.IsEssential <- true
+      options.Cookie.Path <- "/"
+      options.Cookie.SameSite <- SameSiteMode.Strict
+      options.Cookie.SecurePolicy <- CookieSecurePolicy.None
+      options.HeaderName <- "X-CSRF-TOKEN"
+      options.FormFieldName <- "__RequestVerificationToken") |> ignore
+
+    let authentication = builder.Services.AddAuthentication()
+    authentication.AddJwtBearer(bearerScheme, fun options ->
+      options.MapInboundClaims <- false
+      options.Authority <- validated.InternalIssuer
+      options.Audience <- "aliss-case-api"
+      options.RequireHttpsMetadata <- false
+      options.TokenValidationParameters.ValidIssuer <- validated.PublicIssuer
+      options.TokenValidationParameters.NameClaimType <- "sub"
+      options.TokenValidationParameters.RoleClaimType <- "role") |> ignore
+    authentication.AddCookie(portalScheme, fun options ->
+      options.Cookie.Name <- "aliss.portal.session"
+      options.Cookie.HttpOnly <- true
+      options.Cookie.IsEssential <- true
+      options.Cookie.Path <- "/"
+      options.Cookie.SameSite <- SameSiteMode.Lax
+      options.Cookie.SecurePolicy <- CookieSecurePolicy.None
+      options.ExpireTimeSpan <- TimeSpan.FromMinutes 15.0
+      options.SlidingExpiration <- false
+      options.SessionStore <- ticketStore
+      options.Events.OnRedirectToLogin <- fun context -> context.Response.StatusCode <- 401; Task.CompletedTask
+      options.Events.OnRedirectToAccessDenied <- fun context -> context.Response.StatusCode <- 403; Task.CompletedTask) |> ignore
+    authentication.AddOpenIdConnect(oidcScheme, fun options ->
+      options.SignInScheme <- portalScheme
+      options.Authority <- validated.PublicIssuer
+      options.MetadataAddress <- validated.PublicIssuer + "/.well-known/openid-configuration"
+      options.RequireHttpsMetadata <- false
+      options.ClientId <- validated.ClientId
+      options.ClientSecret <- validated.ClientSecret
+      options.ResponseType <- OpenIdConnectResponseType.Code
+      options.ResponseMode <- OpenIdConnectResponseMode.Query
+      options.UsePkce <- true
+      options.PushedAuthorizationBehavior <- PushedAuthorizationBehavior.Disable
+      options.SaveTokens <- false
+      options.GetClaimsFromUserInfoEndpoint <- false
+      options.CallbackPath <- PathString "/signin-oidc"
+      options.SignedOutCallbackPath <- PathString "/signout-callback-oidc"
+      options.SignedOutRedirectUri <- validated.PortalOrigin + "/signed-out"
+      options.Scope.Clear()
+      options.Scope.Add "openid"
+      options.CorrelationCookie.Name <- "aliss.oidc.corr."
+      options.CorrelationCookie.HttpOnly <- true
+      options.CorrelationCookie.Path <- "/signin-oidc"
+      options.CorrelationCookie.SameSite <- SameSiteMode.Lax
+      options.CorrelationCookie.SecurePolicy <- CookieSecurePolicy.None
+      options.CorrelationCookie.MaxAge <- Nullable(TimeSpan.FromMinutes 5.0)
+      options.NonceCookie.Name <- "aliss.oidc.nonce."
+      options.NonceCookie.HttpOnly <- true
+      options.NonceCookie.Path <- "/signin-oidc"
+      options.NonceCookie.SameSite <- SameSiteMode.Lax
+      options.NonceCookie.SecurePolicy <- CookieSecurePolicy.None
+      options.NonceCookie.MaxAge <- Nullable(TimeSpan.FromMinutes 5.0)
+      options.Backchannel <- new HttpClient(new OidcBackchannelHandler(), disposeHandler = true)
+      options.Backchannel.Timeout <- TimeSpan.FromSeconds 5.0
+      options.TokenValidationParameters <- TokenValidationParameters(ValidateIssuer = true, ValidIssuer = validated.PublicIssuer, ValidateAudience = true, ValidAudience = validated.ClientId, ValidateLifetime = true, NameClaimType = "sub", RoleClaimType = "role")
+      options.Events.OnRedirectToIdentityProvider <- fun context ->
+        match context.Properties.Items.TryGetValue "challenge_handle" with
+        | true, handle when challengeStore.TryReplace(handle, context.ProtocolMessage.State) ->
+          context.ProtocolMessage.State <- handle
+          Task.CompletedTask
+        | _ ->
+          context.HandleResponse()
+          context.Response.StatusCode <- 503
+          context.Response.Headers.RetryAfter <- "60"
+          context.Response.WriteAsJsonAsync({| title = "Request could not be completed"; status = 503; code = "auth-capacity"; correlationId = context.HttpContext.TraceIdentifier |})
+      options.Events.OnMessageReceived <- fun context ->
+        match challengeStore.TryTake context.ProtocolMessage.State with
+        | Some protectedState -> context.ProtocolMessage.State <- protectedState; Task.CompletedTask
+        | None -> context.Fail "Authentication response could not be completed."; Task.CompletedTask
+      options.Events.OnTokenValidated <- fun context ->
+        match identityFromPrincipal context.Principal with
+        | Error _ -> context.Fail "Invalid identity contract."
+        | Ok _ -> (context.Principal.Identity :?> ClaimsIdentity).AddClaim(Claim("session_epoch", BrowserSecurity.randomHandle()))
+        Task.CompletedTask
+      options.Events.OnRemoteFailure <- fun context ->
+        context.HandleResponse()
+        context.Response.Redirect(validated.PortalOrigin + "/error")
+        Task.CompletedTask) |> ignore
     builder.Services.AddAuthorization() |> ignore
+
     let app = builder.Build()
-    app.UseAuthentication(); app.UseAuthorization()
+    app.Use(Func<HttpContext, RequestDelegate, Task>(fun ctx next ->
+      if ctx.Request.Path.StartsWithSegments(PathString "/health") || String.Equals(ctx.Request.Host.Value, "127.0.0.1:8080", StringComparison.Ordinal) then next.Invoke(ctx)
+      else ctx.Response.StatusCode <- 400; Task.CompletedTask)) |> ignore
+    app.Use(Func<HttpContext, RequestDelegate, Task>(fun ctx next ->
+      ctx.Response.Headers.CacheControl <- "no-store, private"
+      ctx.Response.Headers.Pragma <- "no-cache"
+      ctx.Response.Headers.ContentSecurityPolicy <- "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+      ctx.Response.Headers.XContentTypeOptions <- "nosniff"
+      ctx.Response.Headers.["Referrer-Policy"] <- "no-referrer"
+      ctx.Response.Headers.XFrameOptions <- "DENY"
+      ctx.Response.Headers.["Cross-Origin-Opener-Policy"] <- "same-origin"
+      ctx.Response.Headers.["Cross-Origin-Resource-Policy"] <- "same-origin"
+      ctx.Response.Headers.["Permissions-Policy"] <- "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), display-capture=(), clipboard-read=(), clipboard-write=(), local-fonts=(), publickey-credentials-create=(), publickey-credentials-get=(), storage-access=(), screen-wake-lock=(), xr-spatial-tracking=()"
+      next.Invoke(ctx))) |> ignore
+    app.UseAuthentication()
+    app.UseAuthorization()
+
+    let antiforgery = app.Services.GetRequiredService<IAntiforgery>()
     app.MapHealthChecks "/health/live" |> ignore
     app.MapHealthChecks "/health/ready" |> ignore
-    app.MapPost("/api/cases", Func<HttpContext, CreateCaseDto, IResult>(fun ctx dto ->
-      match identity ctx with
-      | Error _ -> problem 401 "invalid-identity" ctx
-      | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
-      | Ok _ when not (Domain.validateStudyUid dto.studyUid) -> problem 400 "invalid-study-uid" ctx
+
+    app.MapGet("/auth/session", Func<HttpContext, IResult>(fun ctx ->
+      let tokens = antiforgery.GetAndStoreTokens ctx
+      match authenticate portalScheme ctx with
       | Ok actor ->
-        use conn = openConn app.Configuration
-        use tx = conn.BeginTransaction()
-        let id = Guid.NewGuid()
-        use cmd = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,state,created_by_subject_id,version) values (@id,@clinic,@uid,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", conn, tx)
-        cmd.Parameters.AddWithValue("id",id)|>ignore; cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore; cmd.Parameters.AddWithValue("uid",dto.studyUid)|>ignore; cmd.Parameters.AddWithValue("creator",actor.Subject)|>ignore
-        if cmd.ExecuteNonQuery() = 0 then
-          tx.Rollback()
-          problem 409 "duplicate-case" ctx
+        let role, landing = match actor.Role with | ClinicUser -> "clinic-user", "/create" | Dispatcher -> "dispatcher", "/dispatch" | Radiologist -> "radiologist", "/assigned" | Administrator -> "administrator", "/no-workflow"
+        Results.Ok({| authenticated = true; role = role; sessionEpoch = ctx.User.FindFirstValue "session_epoch"; antiforgeryToken = tokens.RequestToken; landingRoute = landing |}) :> IResult
+      | Error _ -> Results.Ok({| authenticated = false; role = ""; sessionEpoch = ""; antiforgeryToken = tokens.RequestToken; landingRoute = "/" |}) :> IResult)) |> ignore
+
+    app.MapPost("/auth/login", Func<HttpContext, IResult>(fun ctx ->
+      if not (validFormRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx
+      else
+        let returnUrl = ctx.Request.Form.["returnUrl"].ToString()
+        if not (BrowserSecurity.isAllowedReturnUrl returnUrl) then problem 400 "invalid-return-url" ctx
         else
-          addAudit tx actor.Clinic id actor.Subject "case.created" "success" 1L |> Task.WaitAll
-          tx.Commit()
-          Results.Created($"/api/cases/{id}", {| caseId=id; state="AwaitingAssignment"; version=1 |}) :> IResult
-      )) |> ignore
-    app.MapGet("/api/cases", Func<HttpContext, IResult>(fun ctx ->
-      match identity ctx with
-      | Ok actor when actor.Role = Dispatcher ->
-        use conn = openConn app.Configuration
-        use cmd = new NpgsqlCommand("select case_id,version from cases where clinic_id=@clinic and state='awaiting_assignment' order by created_at,case_id limit 50", conn)
-        cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore
-        use r = cmd.ExecuteReader()
-        let rows = ResizeArray<_>()
-        while r.Read() do
-          rows.Add({|caseId=r.GetGuid 0; version=r.GetInt64 1; state="AwaitingAssignment"|})
-        Results.Ok(rows) :> IResult
-      | Ok _ -> problem 403 "forbidden" ctx
-      | Error _ -> problem 401 "invalid-identity" ctx)) |> ignore
-    app.MapPut("/api/cases/{caseId:guid}/assignment", Func<HttpContext, Guid, AssignDto, IResult>(fun ctx caseId dto ->
-      let tag=ctx.Request.Headers.IfMatch.ToString()
-      let version = match Int64.TryParse(tag.Trim('"')) with true,v -> Some v | _ -> None
-      match identity ctx, tag, version with
-      | _, "", _ -> problem 428 "precondition-required" ctx
-      | _, _, None -> problem 400 "invalid-etag" ctx
-      | Ok actor, _, Some expected when actor.Role = Dispatcher ->
-        try
-          use conn = openConn app.Configuration
-          use tx = conn.BeginTransaction()
-          use eligible = new NpgsqlCommand("select 1 from assignment_directory where subject_id=@s and clinic_id=@c and active=true and role='radiologist'",conn,tx)
-          eligible.Parameters.AddWithValue("s",dto.radiologistSubjectId)|>ignore; eligible.Parameters.AddWithValue("c",actor.Clinic)|>ignore
-          if eligible.ExecuteScalar() = null then
-            tx.Rollback()
-            problem 403 "invalid-assignment-target" ctx
-          else
-            use cmd=new NpgsqlCommand("update cases set state='assigned',assigned_radiologist_subject_id=@assignee,version=version+1,updated_at=now() where case_id=@id and clinic_id=@clinic and state='awaiting_assignment' and version=@version",conn,tx)
-            cmd.Parameters.AddWithValue("id",caseId)|>ignore
-            cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore
-            cmd.Parameters.AddWithValue("assignee",dto.radiologistSubjectId)|>ignore
-            cmd.Parameters.AddWithValue("version",expected)|>ignore
-            if cmd.ExecuteNonQuery()=1 then
-              addAudit tx actor.Clinic caseId actor.Subject "case.assigned" "success" (expected+1L)|>Task.WaitAll
-              tx.Commit()
-              ctx.Response.Headers.ETag <- $"\"{expected+1L}\""
-              Results.NoContent() :> IResult
-            else
-              tx.Rollback()
-              use check=new NpgsqlCommand("select version,state from cases where case_id=@id and clinic_id=@clinic",conn)
-              check.Parameters.AddWithValue("id",caseId)|>ignore
-              check.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore
-              use r=check.ExecuteReader()
-              if not(r.Read()) then problem 404 "case-not-found" ctx elif r.GetString(1)<>"awaiting_assignment" then problem 409 "invalid-transition" ctx else problem 412 "stale-etag" ctx
-        with _ -> problem 503 "persistence-unavailable" ctx
-      | Ok _, _, _ -> problem 403 "forbidden" ctx
-      | Error _, _, _ -> problem 401 "invalid-identity" ctx)) |> ignore
-    app.MapGet("/api/cases/{caseId:guid}", Func<HttpContext, Guid, IResult>(fun ctx caseId ->
-      match identity ctx with
-      | Ok actor ->
-        try
-          use conn=openConn app.Configuration
-          use cmd=new NpgsqlCommand("select case_id,clinic_id,state,assigned_radiologist_subject_id,study_uid,created_by_subject_id,version from cases where case_id=@id and clinic_id=@clinic",conn)
-          cmd.Parameters.AddWithValue("id",caseId)|>ignore;cmd.Parameters.AddWithValue("clinic",actor.Clinic)|>ignore
-          use r=cmd.ExecuteReader()
-          if not(r.Read()) then problem 404 "case-not-found" ctx else
-            let c=caseFromReader r
-            match actor.Role,c.State with
-            | Radiologist,Assigned a when a=actor.Subject -> Results.Ok({|caseId=c.Id; state="Assigned"; version=c.Version|}) :> IResult
-            | _ -> problem 403 "forbidden" ctx
-        with _ -> problem 503 "persistence-unavailable" ctx
-      | Error _ -> problem 401 "invalid-identity" ctx)) |> ignore
-    app.Run(); 0
+          match challengeStore.TryAdd "" with
+          | None ->
+            ctx.Response.Headers.RetryAfter <- "60"
+            problem 503 "auth-capacity" ctx
+          | Some handle ->
+            let properties = AuthenticationProperties(RedirectUri = validated.PortalOrigin + returnUrl)
+            properties.Items["challenge_handle"] <- handle
+            Results.Challenge(properties, [| oidcScheme |]) :> IResult)) |> ignore
+
+    app.MapPost("/auth/logout", Func<HttpContext, IResult>(fun ctx ->
+      if not (validFormRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx
+      else
+        ctx.SignOutAsync(portalScheme).GetAwaiter().GetResult()
+        Results.SignOut(AuthenticationProperties(RedirectUri = validated.PortalOrigin + "/signed-out"), [| oidcScheme |]) :> IResult)) |> ignore
+
+    app.MapPost("/api/cases", Func<HttpContext, IResult>(createCase app.Configuration bearerScheme antiforgery false)) |> ignore
+    app.MapGet("/api/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec bearerScheme)) |> ignore
+    app.MapGet("/api/assignment-targets", Func<HttpContext, IResult>(assignmentTargets app.Configuration cursorCodec bearerScheme)) |> ignore
+    app.MapGet("/api/cases/assigned-to-me", Func<HttpContext, IResult>(assignedCases app.Configuration cursorCodec bearerScheme)) |> ignore
+    app.MapPut("/api/cases/{caseId:guid}/assignment", Func<HttpContext, Guid, IResult>(fun ctx caseId -> assignCase app.Configuration bearerScheme antiforgery false caseId ctx)) |> ignore
+    app.MapGet("/api/cases/{caseId:guid}", Func<HttpContext, Guid, IResult>(fun ctx caseId -> caseDetail app.Configuration bearerScheme caseId ctx)) |> ignore
+    app.MapPost("/bff/cases", Func<HttpContext, IResult>(createCase app.Configuration portalScheme antiforgery true)) |> ignore
+    app.MapGet("/bff/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec portalScheme)) |> ignore
+    app.MapGet("/bff/assignment-targets", Func<HttpContext, IResult>(assignmentTargets app.Configuration cursorCodec portalScheme)) |> ignore
+    app.MapGet("/bff/cases/assigned-to-me", Func<HttpContext, IResult>(assignedCases app.Configuration cursorCodec portalScheme)) |> ignore
+    app.MapPut("/bff/cases/{caseId:guid}/assignment", Func<HttpContext, Guid, IResult>(fun ctx caseId -> assignCase app.Configuration portalScheme antiforgery true caseId ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}", Func<HttpContext, Guid, IResult>(fun ctx caseId -> caseDetail app.Configuration portalScheme caseId ctx)) |> ignore
+
+    app.Run()
+    0

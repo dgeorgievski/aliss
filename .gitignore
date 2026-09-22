@@ -21,6 +21,9 @@ coverage/
 .turbo/
 playwright-report/
 test-results/
+core
+core.*
+*.tsbuildinfo
 
 # .NET / F#
 **/bin/
