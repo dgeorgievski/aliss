@@ -91,34 +91,39 @@ PR does not modify anyone's home-directory configuration.
 
 See the [official auto-review documentation](https://learn.chatgpt.com/docs/sandboxing/auto-review).
 
-## Human authorization before role execution
+## Authorization for bounded workflows
 
-The coordinator must wait for explicit human authorization before launching or
-resuming a specialist role's task, including the first role on a new issue and
-the next role after a checkpoint. Authorization must identify the role and work
-item, directly or unambiguously through the active conversation.
+Distinguish preparation from execution. A request to create an issue, draft or
+persist a prompt, assign `NextRole` or `Owner`, or update the board authorizes
+those artifacts and updates only; it does not start specialist work.
 
-- Creating an issue, preparing a prompt, assigning `NextRole` or `Owner`,
-  moving a board item, or recording a handoff does not authorize role execution.
-- A workflow's role sequence describes routing, not permission to launch every
-  role. Do not automatically chain specialist tasks.
-- A request to prepare, create, or persist a role prompt is drafting only.
-  Ambiguous instructions such as "coordinate the review" require clarification
-  before executing the specialist task.
-- Once a role's task is explicitly authorized, carry out its routine in-scope
-  work without repeated command confirmations, subject to enforced controls.
-  Pausing a role requires explicit human authorization to resume it.
-- After authorized work completes, persist its result, perform and verify the
-  authorized board updates, name the next role/action, and stop with
-  "Awaiting human authorization to start <role> on <issue>."
-- Do not perform the next specialist's substantive work under the coordinator
-  role as a substitute for launching it. Apply the same rule to delegation,
-  resumed agents, and direct role switching.
-- Preserve already completed work and checkpoints. This rule does not require
-  rerunning completed reviews or undoing authorized board updates.
+The human may authorize one role or an entire bounded workflow in one request.
+Identify the issue, accepted scope, included roles or named workflow, and stopping
+point from that request and the active conversation. Clarify only material
+ambiguity before execution; do not request authorization again at each handoff.
 
-This is a role-execution gate, separate from command approvals, checkpoint
-persistence, board management, and the human-only exit from Demo.
+- Within an authorized workflow, proceed through its included roles and routine
+  in-scope correction/reverification cycles without further role approvals.
+  Preserve required independent reviews and checkpoint/board ordering.
+- Record the authorization scope, its source, and stopping point on the issue
+  and carry them in handoffs so another session can continue within the same
+  bounds. A checkpoint records authorization; it cannot expand it.
+- Pause for material scope changes, unresolved blockers, decisions outside the
+  authorized work, or an explicit human stop. Explain the decision needed and
+  wait for direction. Routine tool waits and session interruptions do not revoke
+  existing authorization; a human pause requires human permission to resume.
+- At each role completion, persist the checkpoint, perform and verify board
+  updates, and continue if the next action is covered. Otherwise name the next
+  action and state that it awaits human authorization.
+- Apply the same boundaries to delegated agents and direct role switching.
+  Do not perform unauthorized specialist work under the coordinator role.
+- Preserve completed work and valid checkpoints; do not rerun completed reviews
+  solely because this policy changed.
+
+Workflow authorization does not bypass enforced command controls, authorize
+merge, publication, deployment, issue closure, or permission changes, or permit
+moving an item out of Demo. Existing gates and accepted Stage 2 deferrals remain
+in force.
 
 ## Coordinator board ownership
 

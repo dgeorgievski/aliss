@@ -33,34 +33,39 @@ record the Outcome and confirm that Risk and AgentWF remain appropriate.
 No GitHub Project workflow automatically advances an item out of Demo. The
 manual transition is the explicit human learning and promotion decision.
 
-## Human authorization before role execution
+## Authorization for bounded workflows
 
-Before starting or resuming any specialist task, the coordinator must have
-explicit human authorization for that role and issue. This applies to the first
-role on a newly created issue as well as subsequent roles. A request to draft
-a prompt, create an issue, assign a role, or update the board is not execution
-authorization. Workflow routing and checkpoint publication do not grant it.
+Preparation and execution are separate. Creating issues, drafting prompts,
+assigning owners, and updating the board do not authorize specialist execution.
+The human can authorize one role or a bounded workflow once; the coordinator
+then progresses through the included roles without repeated handoff approvals.
 
-For ambiguous instructions such as "coordinate the review", prepare the handoff
-and clarify whether execution is authorized before launching the specialist.
-Do not carry out that specialist's substantive task directly as coordinator.
+Record the issue, accepted scope, included roles or named workflow, stopping
+point, and source of authorization in the issue/checkpoint. Use the active
+conversation to resolve these bounds; clarify only material ambiguity. Carry
+the authorization forward in each handoff without expanding it.
 
 | Human request or event | Coordinator behavior |
 | --- | --- |
-| "Create the issue and prepare the Architect prompt" | Create/persist the requested artifacts; do not start the Architect |
-| "Start the System Architect review for issue #13 now" | Execute only the authorized Architect task |
-| Architect finishes and names Security/Privacy Reviewer | Persist the result, update the board, and wait for human authorization |
-| Human pauses a specialist | Preserve work; wait for explicit resume authorization |
-| Routine command within an already authorized role task | Continue under existing task authorization and enforced execution controls |
+| "Create the issue and prepare the Architect prompt" | Persist the artifacts; do not start the Architect |
+| "Start the System Architect review for issue #13" | Complete that review and its checkpoint/board updates; stop before the next role |
+| "Run issue #13 through architecture, development, and QA" | Execute those roles, persist each checkpoint, update the board, and stop after QA; other required reviews remain outstanding |
+| "Execute $assurance-review for issue #13 through Demo" | Run the workflow's required roles within accepted scope; stop in Demo for the human decision |
+| Review identifies an ordinary implementation defect | Perform in-scope correction and independent reverification when covered by the authorization |
+| Material scope change, unresolved blocker, or decision beyond authorization | Persist evidence and ask for the specific decision needed |
+| Human pauses the work | Preserve progress and wait for permission to resume |
+| Routine tool wait or session interruption | Continue under recorded authorization; no new role approval is required |
 
-At the end of authorized role work, persist and verify the checkpoint and board
-updates, then report "Awaiting human authorization to start <role> on <issue>."
-Do not automatically chain the next role. Normal tool waits, tests, and commands
-within an active authorized task do not each require a new role authorization.
+Authorization to execute a workflow is not permission to skip required reviews
+or reopen accepted Stage 2 deferrals. An authorization ending at QA cannot be
+treated as authorization for an additional Security/Privacy review, nor can the
+issue advance to Demo while a required review is outstanding.
 
-See `AGENTS.md` for the repository-wide execution gate. This gate does not
-remove the coordinator's responsibility to publish results and update the board,
-and it does not change the Manual Demo policy.
+After each role, persist and verify the checkpoint and board updates before
+continuing. If the next action is covered, proceed. At the authorized stopping
+point, report evidence, actual board state, and the next action awaiting human
+authorization. Existing merge, publication, deployment, issue-closure, permission,
+and Manual Demo gates remain in force. See `AGENTS.md` for the repository-wide rule.
 
 ## Coordinator board updates
 
@@ -121,15 +126,16 @@ A merged PR alone is not evidence for moving an issue to `Demo` or `Done`.
    checkpoint/human decision rather than overwriting blindly.
 6. Record the confirmed transition and next owner with the checkpoint (a brief
    amendment or follow-up is sufficient), then complete the handoff. Report
-   the checkpoint URL and actual board state in the final response. Then wait
-   for explicit human authorization before starting the next role.
+   the checkpoint URL and actual board state. Continue to the next role when
+   covered by the recorded workflow authorization; otherwise stop and identify
+   the next action awaiting authorization.
 
 Checkpoint persistence must precede board advancement. If persistence or a
 project update fails, retain the evidence, report which writes succeeded and
 which failed, and identify the exact permission/tool blocker. Do not claim the
 issue moved until the required writes are confirmed. Confirmed writes are
-necessary for handoff, but starting the next role also requires explicit human
-authorization.
+necessary for handoff; the next role must also be covered by existing role or
+workflow authorization.
 Do not request new credentials or change permissions to work around a failure.
 
 This responsibility does not grant authority to merge a PR, deploy, close an
@@ -179,13 +185,15 @@ the stated hypothesis with synthetic CR/DX data. Run focused checks and return a
 discard, iterate, or harden recommendation. Do not deploy.
 ```
 
-Sensitive change:
+Sensitive change, bounded workflow execution:
 
 ```text
-Use $assurance-review for issue #18. Start the System Architect review of the
-authorization boundary now. Persist the result and update the board, then wait
-for my authorization before starting the next role. Do not implement, merge,
-deploy, or claim release readiness.
+Execute $assurance-review for issue #18 within its accepted scope, from the
+System Architect through Developer, QAS, and Security/Privacy review, including
+in-scope corrections and independent reverification. Persist each checkpoint and
+verify board updates before continuing. Stop at Demo, a material scope change,
+or an unresolved blocker. Do not merge, deploy, close the issue, move it out of
+Demo, or claim release readiness.
 ```
 
 Milestone:
