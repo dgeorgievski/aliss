@@ -49,6 +49,28 @@ integrity, database migrations, and security-sensitive dependencies.
 Tier 3 includes cloud or externally shared deployments, retained medical data,
 clinical-pilot candidates, and release claims.
 
+## Command execution and approvals
+
+The coordinating agent and all implementation/review roles must keep routine
+repository inspection separate from commands that need broader permissions.
+
+- Run file reads and Git inspection with normal sandbox permissions.
+- Run Docker diagnostics as separate commands. Request escalation only when
+  the specific command needs access unavailable inside the sandbox, such as the
+  local Docker daemon.
+- Do not bundle already-permitted commands into an escalated shell chain.
+- Use existing task authorization for routine in-scope commands; do not ask the
+  user to approve the same work again merely because a new command is needed.
+- Keep any requested persistent approval narrow and specific to the operation.
+  Do not request broad allowances for shell interpreters, Docker, or arbitrary
+  container execution.
+- Respect enforced sandbox, approval, and repository controls. If an action is
+  denied, do not bypass the denial; report the exact action, reason, and safe
+  next step.
+- These instructions guide agent behavior. They do not configure automatic
+  approval, expand sandbox permissions, authorize unrelated destructive actions,
+  or change the existing publication, deployment, and merge gates.
+
 ## Working rules
 
 - Prefer a thin vertical slice that produces observable learning.
