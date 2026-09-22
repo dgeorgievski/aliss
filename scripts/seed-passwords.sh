@@ -11,6 +11,15 @@ set +a
 : "${ALISS_KEYCLOAK_ADMIN_PASSWORD:?set in deploy/local/.env}"
 : "${ALISS_DEMO_PASSWORD:?set in deploy/local/.env}"
 compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
+attempts=0
+until curl -fsS http://127.0.0.1:8081/realms/aliss/.well-known/openid-configuration >/dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 60 ]; then
+    echo "Timed out waiting for Keycloak discovery." >&2
+    exit 1
+  fi
+  sleep 1
+done
 compose exec -T keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$ALISS_KEYCLOAK_ADMIN_USER" --password "$ALISS_KEYCLOAK_ADMIN_PASSWORD" >/dev/null
 for u in clinic-user-a dispatcher-a radiologist-a-1 radiologist-a-2 administrator-a dispatcher-b radiologist-b-1; do
   id=$(compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get users -r aliss -q username="$u" --fields id --format csv --noquotes | tail -n 1)

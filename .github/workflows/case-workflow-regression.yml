@@ -1,0 +1,71 @@
+name: Case workflow regression
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: case-workflow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  production-path:
+    name: Case workflow production-path regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Create disposable local credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_DEMO_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+          echo 'ALISS_KEYCLOAK_ADMIN_USER=ci-admin' >> "$GITHUB_ENV"
+          echo "COMPOSE_PROJECT_NAME=aliss-pr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+
+      - name: Write isolated Compose environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          {
+            printf 'ALISS_DB_PASSWORD=%s\n' "$ALISS_DB_PASSWORD"
+            printf 'ALISS_KEYCLOAK_ADMIN_USER=%s\n' "$ALISS_KEYCLOAK_ADMIN_USER"
+            printf 'ALISS_KEYCLOAK_ADMIN_PASSWORD=%s\n' "$ALISS_KEYCLOAK_ADMIN_PASSWORD"
+            printf 'ALISS_DEMO_PASSWORD=%s\n' "$ALISS_DEMO_PASSWORD"
+          } > deploy/local/.env
+
+      - name: Run focused unit tests
+        run: dotnet test services/case-api/tests/Aliss.CaseApi.Tests/Aliss.CaseApi.Tests.fsproj --configuration Release
+
+      - name: Build and start production path
+        run: docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
+
+      - name: Seed synthetic identities
+        run: ./scripts/seed-passwords.sh
+
+      - name: Verify production path
+        run: ./scripts/verify-case-workflow.sh
+
+      - name: Clean isolated Compose resources
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f deploy/local/.env ]]; then
+            docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down --volumes --remove-orphans
+          fi

@@ -72,7 +72,10 @@ module Program =
     app.MapHealthChecks "/health/ready" |> ignore
     app.MapPost("/api/cases", Func<HttpContext, CreateCaseDto, IResult>(fun ctx dto ->
       match identity ctx with
-      | Ok actor when actor.Role = ClinicUser && Domain.validateStudyUid dto.studyUid ->
+      | Error _ -> problem 401 "invalid-identity" ctx
+      | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
+      | Ok _ when not (Domain.validateStudyUid dto.studyUid) -> problem 400 "invalid-study-uid" ctx
+      | Ok actor ->
         try
           use conn = openConn app.Configuration
           use tx = conn.BeginTransaction()
@@ -84,8 +87,7 @@ module Program =
           tx.Commit()
           Results.Created($"/api/cases/{id}", {| caseId=id; state="AwaitingAssignment"; version=1 |}) :> IResult
         with :? PostgresException as e when e.SqlState = "23505" -> problem 409 "duplicate-case" ctx
-      | Ok _ -> problem 403 "forbidden" ctx
-      | Error _ -> problem 401 "invalid-identity" ctx)) |> ignore
+      )) |> ignore
     app.MapGet("/api/cases", Func<HttpContext, IResult>(fun ctx ->
       match identity ctx with
       | Ok actor when actor.Role = Dispatcher ->
