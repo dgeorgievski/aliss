@@ -91,6 +91,35 @@ PR does not modify anyone's home-directory configuration.
 
 See the [official auto-review documentation](https://learn.chatgpt.com/docs/sandboxing/auto-review).
 
+## Human authorization before role execution
+
+The coordinator must wait for explicit human authorization before launching or
+resuming a specialist role's task, including the first role on a new issue and
+the next role after a checkpoint. Authorization must identify the role and work
+item, directly or unambiguously through the active conversation.
+
+- Creating an issue, preparing a prompt, assigning `NextRole` or `Owner`,
+  moving a board item, or recording a handoff does not authorize role execution.
+- A workflow's role sequence describes routing, not permission to launch every
+  role. Do not automatically chain specialist tasks.
+- A request to prepare, create, or persist a role prompt is drafting only.
+  Ambiguous instructions such as "coordinate the review" require clarification
+  before executing the specialist task.
+- Once a role's task is explicitly authorized, carry out its routine in-scope
+  work without repeated command confirmations, subject to enforced controls.
+  Pausing a role requires explicit human authorization to resume it.
+- After authorized work completes, persist its result, perform and verify the
+  authorized board updates, name the next role/action, and stop with
+  "Awaiting human authorization to start <role> on <issue>."
+- Do not perform the next specialist's substantive work under the coordinator
+  role as a substitute for launching it. Apply the same rule to delegation,
+  resumed agents, and direct role switching.
+- Preserve already completed work and checkpoints. This rule does not require
+  rerunning completed reviews or undoing authorized board updates.
+
+This is a role-execution gate, separate from command approvals, checkpoint
+persistence, board management, and the human-only exit from Demo.
+
 ## Coordinator board ownership
 
 The coordinating agent owns GitHub Project status updates after each task role
