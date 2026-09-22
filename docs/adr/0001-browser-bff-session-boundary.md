@@ -18,12 +18,16 @@ with server-side S256 PKCE, the opaque session, antiforgery, and all case
 authorization. React receives only a normalized role, random session epoch,
 request antiforgery token, and landing route.
 
-The public topology is fixed to portal/BFF `http://127.0.0.1:8080` and Keycloak
-issuer `http://127.0.0.2:8081/realms/aliss`; the server-only Keycloak endpoint is
-`http://keycloak:8080/realms/aliss`. Portal and Keycloak therefore use distinct
-cookie hosts. The 15-minute authentication-ticket store has capacity 128; the
-five-minute one-use OIDC challenge store has capacity 64. Neither evicts live
-entries, and restart invalidates both.
+The public topology is one edge listener at `127.0.0.1:8080`. It routes only the
+exact raw portal authority `127.0.0.1:8080` and Keycloak authority
+`localhost:8080`; every other or ambiguous authority fails closed. The public
+issuer is `http://localhost:8080/realms/aliss`, while the server-only Keycloak
+endpoint is `http://keycloak:8080/realms/aliss`. Distinct URL hosts preserve
+portal and Keycloak cookie isolation despite the shared listener. Keycloak,
+case-api, and PostgreSQL remain private Compose services. The 15-minute
+authentication-ticket store has capacity 128; the five-minute one-use OIDC
+challenge store has capacity 64. Neither evicts live entries, and restart
+invalidates both.
 
 `/api/*` remains bearer-only. `/auth/*` and `/bff/*` are cookie-only. Unsafe BFF
 requests require exact Origin, antiforgery, and content type. Forwarded headers
@@ -40,6 +44,9 @@ inside its transaction and uses the exact list version.
 - Authentication capacity is bounded and can fail closed under local abuse.
 - Sessions do not survive API restart or support multiple replicas.
 - Non-`Secure` cookies are allowed only for these exact Development loopbacks.
+- The edge is an authorization-neutral router: it strips forwarded credentials
+  and metadata, rejects portal-cookie names on the Keycloak host, and records
+  only response status and byte count.
 - TLS, alternate hosts, shared deployment, or replicas require new review.
 - Synthetic target subjects remain non-displayed browser option values for this
   local POC; production identity lifecycle remains deferred.
@@ -48,5 +55,7 @@ inside its transaction and uses the exact list version.
 
 - Browser-held Code + PKCE tokens expose bearer material to JavaScript.
 - Different ports on one host do not isolate cookies.
+- Multiple loopback publications are not portable across the supported Colima
+  environment; distinct exact URL hosts on one IPv4 listener preserve isolation.
 - Wildcards, CORS, forwarded-host redirects, refresh tokens, and silent renewal
   broaden the trust boundary without supporting the accepted outcome.

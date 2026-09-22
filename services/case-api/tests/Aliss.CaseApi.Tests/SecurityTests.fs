@@ -37,6 +37,21 @@ type SecurityTests() =
     Assert.True(BrowserSecurity.validateSettings false validSettings |> Result.isError)
 
   [<Theory>]
+  [<InlineData("http://LOCALHOST:8080")>]
+  [<InlineData("http://localhost:8081")>]
+  [<InlineData("http://localhost.:8080")>]
+  [<InlineData("http://idp.localhost:8080")>]
+  [<InlineData("http://127.0.0.1:8080")>]
+  member _.``alternate keycloak topology fails closed``(origin) =
+    Assert.True(BrowserSecurity.validateSettings true { validSettings with KeycloakOrigin = origin } |> Result.isError)
+
+  [<Fact>]
+  member _.``reviewed cookie hosts remain canonically distinct``() =
+    let portal = Uri BrowserSecurity.expectedPortalOrigin
+    let keycloak = Uri BrowserSecurity.expectedKeycloakOrigin
+    Assert.False(String.Equals(portal.Host, keycloak.Host, StringComparison.OrdinalIgnoreCase))
+
+  [<Theory>]
   [<InlineData("/")>]
   [<InlineData("/create")>]
   [<InlineData("/dispatch")>]

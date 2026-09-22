@@ -64,7 +64,8 @@ Pull requests targeting `master` run the stable
 the same Compose verifier with disposable credentials and an isolated Compose
 project. A passing Linux CI run does not establish macOS or ARM64 compatibility.
 
-Only the portal edge on `127.0.0.1:8080` and Keycloak on
-`127.0.0.2:8081` bind to loopback. The API and PostgreSQL have no host ports.
+Only the shared portal edge on `127.0.0.1:8080` binds to the host. It routes the
+exact `127.0.0.1:8080` portal and `localhost:8080` Keycloak authorities. The API,
+Keycloak, and PostgreSQL have no host ports.
 Never enter real or unknown data, credentials, or tokens in source, logs, or
 evidence.

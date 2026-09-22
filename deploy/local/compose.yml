@@ -38,13 +38,12 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${ALISS_KEYCLOAK_ADMIN_USER:?set ALISS_KEYCLOAK_ADMIN_USER in deploy/local/.env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${ALISS_KEYCLOAK_ADMIN_PASSWORD:?set ALISS_KEYCLOAK_ADMIN_PASSWORD in deploy/local/.env}
-      KC_HOSTNAME: http://127.0.0.2:8081
+      KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HTTP_ENABLED: "true"
       ALISS_PORTAL_BFF_CLIENT_SECRET: ${ALISS_PORTAL_BFF_CLIENT_SECRET:?set ALISS_PORTAL_BFF_CLIENT_SECRET in deploy/local/.env}
     volumes:
       - ./keycloak/realm-aliss.json:/opt/keycloak/data/import/realm-aliss.json:ro
-    ports: ["127.0.0.2:8081:8080"]
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 5s
@@ -63,8 +62,8 @@ services:
       Oidc__Authority: http://keycloak:8080/realms/aliss
       Oidc__Audience: aliss-case-api
       Browser__PortalOrigin: http://127.0.0.1:8080
-      Browser__KeycloakOrigin: http://127.0.0.2:8081
-      Browser__PublicIssuer: http://127.0.0.2:8081/realms/aliss
+      Browser__KeycloakOrigin: http://localhost:8080
+      Browser__PublicIssuer: http://localhost:8080/realms/aliss
       Browser__InternalIssuer: http://keycloak:8080/realms/aliss
       Browser__ClientId: aliss-portal-bff
       Browser__ClientSecret: ${ALISS_PORTAL_BFF_CLIENT_SECRET:?set ALISS_PORTAL_BFF_CLIENT_SECRET in deploy/local/.env}
@@ -85,6 +84,7 @@ services:
       dockerfile: Dockerfile
     depends_on:
       api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
     ports: ["127.0.0.1:8080:8080"]
     read_only: true
     tmpfs: [/tmp]

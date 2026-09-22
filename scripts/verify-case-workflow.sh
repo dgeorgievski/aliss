@@ -13,19 +13,19 @@ set +a
 
 compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
 token() {
-  curl -fsS \
+  curl --noproxy '*' -fsS \
     -d client_id=aliss-case-api \
     -d grant_type=password \
     --data-urlencode "username=$1" \
     --data-urlencode "password=$ALISS_DEMO_PASSWORD" \
-    http://127.0.0.2:8081/realms/aliss/protocol/openid-connect/token |
+    http://localhost:8080/realms/aliss/protocol/openid-connect/token |
     jq -er .access_token
 }
 request_status() {
   output=$1
   bearer=$2
   shift 2
-  curl -sS -o "$output" -w '%{http_code}' -H "Authorization: Bearer $bearer" "$@"
+  curl --noproxy '*' -sS -o "$output" -w '%{http_code}' -H "Authorization: Bearer $bearer" "$@"
 }
 assert_problem() {
   response_file=$1
@@ -43,7 +43,7 @@ wait_for_http() {
   description=$1
   url=$2
   attempts=0
-  until curl -fsS "$url" >/dev/null 2>&1; do
+  until curl --noproxy '*' -fsS "$url" >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 60 ]; then
       echo "Timed out waiting for $description." >&2
@@ -57,7 +57,7 @@ tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/aliss-workflow.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 
 wait_for_http "case API readiness" http://127.0.0.1:8080/health/ready
-wait_for_http "Keycloak discovery" http://127.0.0.2:8081/realms/aliss/.well-known/openid-configuration
+wait_for_http "Keycloak discovery" http://localhost:8080/realms/aliss/.well-known/openid-configuration
 
 clinic_user_token=$(token clinic-user-a)
 dispatcher_token=$(token dispatcher-a)

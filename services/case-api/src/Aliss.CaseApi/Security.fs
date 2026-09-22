@@ -24,7 +24,7 @@ type BrowserSecuritySettings = {
 
 module BrowserSecurity =
   let expectedPortalOrigin = "http://127.0.0.1:8080"
-  let expectedKeycloakOrigin = "http://127.0.0.2:8081"
+  let expectedKeycloakOrigin = "http://localhost:8080"
   let expectedPublicIssuer = expectedKeycloakOrigin + "/realms/aliss"
   let expectedInternalIssuer = "http://keycloak:8080/realms/aliss"
 
@@ -58,7 +58,7 @@ module BrowserSecurity =
 type OidcBackchannelHandler() =
   inherit DelegatingHandler(new HttpClientHandler(AllowAutoRedirect = false))
 
-  static let publicOrigin = Uri("http://127.0.0.2:8081")
+  static let publicOrigin = Uri("http://localhost:8080")
   static let internalOrigin = Uri("http://keycloak:8080")
   static let allowedPaths =
     set [
