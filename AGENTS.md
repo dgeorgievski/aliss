@@ -49,6 +49,48 @@ integrity, database migrations, and security-sensitive dependencies.
 Tier 3 includes cloud or externally shared deployments, retained medical data,
 clinical-pilot candidates, and release claims.
 
+## Command execution and approvals
+
+The coordinating agent and all implementation/review roles must keep routine
+repository inspection separate from commands that need broader permissions.
+
+- Run file reads and Git inspection with normal sandbox permissions.
+- Run Docker diagnostics as separate commands. Request escalation only when
+  the specific command needs access unavailable inside the sandbox, such as the
+  local Docker daemon.
+- Do not bundle already-permitted commands into an escalated shell chain.
+- Use existing task authorization for routine in-scope commands; do not ask the
+  user to approve the same work again merely because a new command is needed.
+- Keep any requested persistent approval narrow and specific to the operation.
+  Do not request broad allowances for shell interpreters, Docker, or arbitrary
+  container execution.
+- Respect enforced sandbox, approval, and repository controls. If an action is
+  denied, do not bypass the denial; report the exact action, reason, and safe
+  next step.
+- These instructions guide agent behavior. They do not configure automatic
+  approval, expand sandbox permissions, authorize unrelated destructive actions,
+  or change the existing publication, deployment, and merge gates.
+
+### Local automatic approval review
+
+For local Codex sessions, set the following top-level key in
+`~/.codex/config.toml` (before any TOML table headers), preserving other settings.
+Update an existing key rather than adding a duplicate:
+
+```toml
+approvals_reviewer = "auto_review"
+```
+
+Use this with `approval_policy = "on-request"` or an eligible granular approval
+policy. Restart Codex after changing the configuration. Eligible approval
+requests are reviewed automatically; this does not guarantee approval or
+override sandbox restrictions and managed policy.
+
+This is a user-level configuration step, not a repository setting. Merging this
+PR does not modify anyone's home-directory configuration.
+
+See the [official auto-review documentation](https://learn.chatgpt.com/docs/sandboxing/auto-review).
+
 ## Working rules
 
 - Prefer a thin vertical slice that produces observable learning.
