@@ -50,10 +50,7 @@ test("refresh, logout history, and identity switch discard prior workflow state"
   await logout(page);
 });
 
-test("another open tab revalidates after logout", async ({
-  page,
-  context,
-}) => {
+test("another open tab revalidates after logout", async ({ page, context }) => {
   await login(page, "clinic-user-a", "/create");
   const other = await context.newPage();
   await other.goto(`${portalOrigin}/create`);
