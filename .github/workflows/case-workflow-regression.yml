@@ -26,11 +26,24 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Set up Node for focused imaging browsers
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24.7.0"
+          cache: npm
+          cache-dependency-path: apps/portal-web/package-lock.json
+
+      - name: Install focused browser test dependencies
+        run: |
+          npm ci --prefix apps/portal-web
+          cd apps/portal-web
+          npx playwright install --with-deps chromium firefox webkit
+
       - name: Create disposable local credentials
         shell: bash
         run: |
           set -euo pipefail
-          for name in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_DEMO_PASSWORD ALISS_PORTAL_BFF_CLIENT_SECRET ALISS_CURSOR_KEY; do
+          for name in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_DEMO_PASSWORD ALISS_PORTAL_BFF_CLIENT_SECRET ALISS_CURSOR_KEY ALISS_ORTHANC_PASSWORD; do
             value="$(openssl rand -hex 24)"
             echo "::add-mask::$value"
             printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
@@ -50,6 +63,7 @@ jobs:
             printf 'ALISS_DEMO_PASSWORD=%s\n' "$ALISS_DEMO_PASSWORD"
             printf 'ALISS_PORTAL_BFF_CLIENT_SECRET=%s\n' "$ALISS_PORTAL_BFF_CLIENT_SECRET"
             printf 'ALISS_CURSOR_KEY=%s\n' "$ALISS_CURSOR_KEY"
+            printf 'ALISS_ORTHANC_PASSWORD=%s\n' "$ALISS_ORTHANC_PASSWORD"
           } > deploy/local/.env
 
       - name: Run focused unit tests
@@ -57,6 +71,15 @@ jobs:
 
       - name: Build and start production path
         run: docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
+
+      - name: Verify synthetic fixture generation and failure recovery
+        run: ./scripts/compose-local.sh run --rm --no-deps seed-imaging python /workspace/scripts/imaging/test_seed.py
+
+      - name: Seed and verify synthetic studies
+        run: ./scripts/seed-synthetic-study.sh
+
+      - name: Verify loopback and private archive topology
+        run: ./scripts/verify-local-topology.sh
 
       - name: Seed synthetic identities
         run: ./scripts/seed-passwords.sh
@@ -66,6 +89,11 @@ jobs:
 
       - name: Verify browser security boundary
         run: ./scripts/verify-browser-security.sh
+
+      # The separate fixed-expiry test takes the real 15-minute ticket lifetime.
+      # Keep this 20-minute CI job on the focused rendering/isolation/lifecycle suite.
+      - name: Verify imaging in Chromium, Firefox and WebKit
+        run: ./scripts/verify-imaging-browser.sh
 
       - name: Scan local logs for credentials
         run: ./scripts/scan-local-logs.sh

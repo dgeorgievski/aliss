@@ -153,6 +153,15 @@ type BoundedExpiringStore<'T>(capacity: int, lifetime: TimeSpan, ?clock: unit ->
   member this.Count =
     lock gate (fun () -> this.PruneUnsafe(now()); entries.Count)
 
+  member this.Remaining(predicate: 'T -> bool) =
+    lock gate (fun () ->
+      let current = now()
+      this.PruneUnsafe current
+      entries.Values
+      |> Seq.filter (fun entry -> predicate entry.Value)
+      |> Seq.map (fun entry -> entry.ExpiresAt - current)
+      |> Seq.tryHead)
+
   member _.Capacity = capacity
 
 /// A reservation is finalized once, at the framework's final properties serialization seam.
@@ -236,6 +245,12 @@ type BoundedTicketStore(capacity: int, lifetime: TimeSpan) =
 
   member _.Count = tickets.Count
   member _.Capacity = tickets.Capacity
+  member _.RemainingForEpoch(epoch: string) =
+    if String.IsNullOrEmpty epoch then None
+    else tickets.Remaining(fun ticket ->
+      let claim = ticket.Principal.FindFirst "session_epoch"
+      not (isNull claim) && claim.Value = epoch)
+
 
 type CursorPayload = {
   operation: string

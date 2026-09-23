@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   assertCookieBoundaries,
+  createLegacyCase,
   login,
   logout,
   observeCookieTraffic,
@@ -18,23 +19,19 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
   const studyUid = `2.25.13.${suffix}`;
 
   await login(page, "clinic-user-a", "/create");
-  await page.getByLabel("Synthetic Study UID").fill("invalid-synthetic-uid");
-  await page.getByRole("button", { name: "Create case" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
-    "Enter a valid numeric dot-separated synthetic Study UID.",
-  );
-  await page.getByLabel("Synthetic Study UID").fill(studyUid);
-  await page.getByRole("button", { name: "Create case" }).click();
-  const created = page.getByRole("status").filter({ hasText: "Case created" });
-  await expect(created).toBeVisible();
-  const createdText = await created.textContent();
-  const caseId = createdText?.match(/[0-9a-f]{8}-[0-9a-f-]{27,}/i)?.[0];
-  expect(caseId).toBeTruthy();
+  // Assignment/isolation setup uses the retained engineering API contract.
+  // The actual selector/seed association is exercised in imaging.spec.ts.
+  const invalid = await createLegacyCase(page, "invalid-synthetic-uid");
+  expect(invalid.status).toBe(400);
+  expect(invalid.body.code).toBe("invalid-study-uid");
+  const created = await createLegacyCase(page, studyUid);
+  expect(created.status).toBe(201);
+  const caseId = created.body.caseId as string;
+  expect(caseId).toMatch(/^[0-9a-f-]{36}$/i);
   await assertCookieBoundaries(context, traffic);
-  await page.getByRole("button", { name: "Create case" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
-    "A case already uses that synthetic Study UID.",
-  );
+  const duplicate = await createLegacyCase(page, studyUid);
+  expect(duplicate.status).toBe(409);
+  expect(duplicate.body.code).toBe("duplicate-case");
   await logout(page);
 
   await login(page, "dispatcher-a", "/dispatch");

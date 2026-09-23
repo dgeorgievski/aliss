@@ -3,7 +3,7 @@ set -eu
 
 base=http://127.0.0.1:8080
 idp=http://localhost:8080
-compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
+compose() { ./scripts/compose-local.sh "$@"; }
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/aliss-browser-security.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 

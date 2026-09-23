@@ -5,7 +5,7 @@ repo_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$repo_dir"
 
 ./scripts/ensure-local-browser-secrets.sh
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yml config --quiet
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up --build -d
+./scripts/compose-local.sh config --quiet
+./scripts/compose-local.sh up --build -d
 ./scripts/verify-local-topology.sh
 echo "local-stack-ready"

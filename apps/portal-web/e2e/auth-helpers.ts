@@ -278,3 +278,56 @@ export async function revealCase(
     "Synthetic case was not found within the bounded worklist pages",
   );
 }
+
+// Session/history suites need repeatable form state without consuming the finite
+// seeded imaging catalog. Only catalog discovery and ID-to-legacy setup mapping
+// are adapted here; mutation authentication/CSRF and server responses stay real.
+// Actual seeded catalog association is covered by imaging.spec.ts.
+export async function installWorkflowCatalog(page: Page) {
+  let serial = 0;
+  await page.route("**/bff/demo-studies", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            demoStudyId: "session-test-study",
+            label: "Synthetic lifecycle study",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/bff/cases", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !request.postDataJSON()?.demoStudyId) {
+      await route.continue();
+      return;
+    }
+    await route.continue({
+      postData: JSON.stringify({
+        studyUid: `2.25.13.${Date.now()}.${++serial}`,
+      }),
+    });
+  });
+}
+
+export async function selectWorkflowStudy(page: Page) {
+  await page.getByLabel("Demo study").selectOption("session-test-study");
+}
+
+export async function createLegacyCase(page: Page, studyUid: string) {
+  return page.evaluate(async (uid) => {
+    const session = await fetch("/auth/session", { cache: "no-store" }).then(
+      (r) => r.json(),
+    );
+    const response = await fetch("/bff/cases", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-TOKEN": session.antiforgeryToken,
+      },
+      body: JSON.stringify({ studyUid: uid }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, studyUid);
+}

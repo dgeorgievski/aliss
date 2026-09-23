@@ -10,7 +10,7 @@ set +a
 : "${ALISS_KEYCLOAK_ADMIN_USER:?set in deploy/local/.env}"
 : "${ALISS_KEYCLOAK_ADMIN_PASSWORD:?set in deploy/local/.env}"
 : "${ALISS_DEMO_PASSWORD:?set in deploy/local/.env}"
-compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
+compose() { ./scripts/compose-local.sh "$@"; }
 attempts=0
 until curl --noproxy '*' -fsS http://localhost:8080/realms/aliss/.well-known/openid-configuration >/dev/null 2>&1; do
   attempts=$((attempts + 1))

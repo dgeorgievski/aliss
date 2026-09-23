@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { login, portalOrigin } from "./auth-helpers";
+import { createLegacyCase, login, portalOrigin } from "./auth-helpers";
 
 test("successful protocol and synthetic values are absent from nonempty logs", async ({
   page,
@@ -39,11 +39,8 @@ test("successful protocol and synthetic values are absent from nonempty logs", a
   await login(page, "clinic-user-a", "/create");
   const uid = `2.25.13.${Date.now()}.${Math.floor(Math.random() * 1_000_000)}`;
   capture("study", uid);
-  await page.getByLabel("Synthetic Study UID").fill(uid);
-  await page.getByRole("button", { name: "Create case", exact: true }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: "Case created." }),
-  ).toBeVisible();
+  const created = await createLegacyCase(page, uid);
+  expect(created.status).toBe(201);
   await Promise.all(snapshots);
   expect(canaries.size >= 7).toBe(true);
   scanCanaries(scanner, canaries, groups);

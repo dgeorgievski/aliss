@@ -80,7 +80,9 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down --volumes
 ```
 
-The second command deletes only the Compose-managed named PostgreSQL volume.
+The second command deletes all Compose-managed named volumes, including PostgreSQL,
+the synthetic archive and seed artifacts. It removes predecessor case/audit data.
+Prefer normal `down`; see [synthetic viewing](synthetic-viewing.md) for coordinated reset guidance.
 
 ## Retained Vite development profile
 

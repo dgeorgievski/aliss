@@ -8,14 +8,18 @@ export function CaseDetailPage() {
   const [status, setStatus] = useState("Loading case…");
   useEffect(() => {
     const controller = new AbortController();
+    setItem(null);
+    setStatus("Loading case…");
     void getCase(caseId, controller.signal)
       .then((value) => {
+        if (controller.signal.aborted) return;
         setItem(value);
         setStatus("");
       })
-      .catch(() =>
-        setStatus("This case is unavailable or you do not have access."),
-      );
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setStatus("This case is unavailable or you do not have access.");
+      });
     return () => controller.abort();
   }, [caseId]);
   return (
@@ -23,14 +27,21 @@ export function CaseDetailPage() {
       <h1>Case detail</h1>
       {status && <p role="status">{status}</p>}
       {item && (
-        <dl>
-          <dt>Case reference</dt>
-          <dd>{item.caseId}</dd>
-          <dt>State</dt>
-          <dd>{item.state}</dd>
-          <dt>Version</dt>
-          <dd>{item.version}</dd>
-        </dl>
+        <>
+          <dl>
+            <dt>Case reference</dt>
+            <dd>{item.caseId}</dd>
+            <dt>State</dt>
+            <dd>{item.state}</dd>
+            <dt>Version</dt>
+            <dd>{item.version}</dd>
+          </dl>
+          {item.state === "Assigned" && (
+            <a href={`/images?case=${encodeURIComponent(item.caseId)}`}>
+              Open images
+            </a>
+          )}
+        </>
       )}
     </section>
   );

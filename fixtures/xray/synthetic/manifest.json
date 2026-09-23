@@ -1,0 +1,71 @@
+{
+  "format_version": 1,
+  "provenance": "Generated exclusively by scripts/imaging/generate.py; mathematical geometric phantom; no patient or external source data.",
+  "modality": "CR",
+  "sop_class_uid": "1.2.840.10008.5.1.4.1.1.1",
+  "transfer_syntax_uid": "1.2.840.10008.1.2.1",
+  "rows": 256,
+  "columns": 256,
+  "bits_allocated": 16,
+  "bits_stored": 12,
+  "photometric_interpretation": "MONOCHROME2",
+  "image_orientation_patient": [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0
+  ],
+  "private_tags": false,
+  "studies": [
+    {
+      "catalog_id": "18000000-0000-0000-0000-000000000001",
+      "clinic_id": "clinic-a",
+      "display_label": "Synthetic CR phantom 1",
+      "study_uid": "1.2.826.0.1.3680043.10.543.18.1",
+      "series_uid": "1.2.826.0.1.3680043.10.543.18.1.1",
+      "study_count": 1,
+      "series_count": 1,
+      "instance_count": 2,
+      "instances": [
+        {
+          "file": "phantom-1-1.dcm",
+          "instance_uid": "1.2.826.0.1.3680043.10.543.18.1.1.1",
+          "sha256": "40a2838491d0f297bd3ca8f783e3f446811c510ae146e39821648c45083cf23b",
+          "frame_count": 1
+        },
+        {
+          "file": "phantom-1-2.dcm",
+          "instance_uid": "1.2.826.0.1.3680043.10.543.18.1.1.2",
+          "sha256": "5a6f95b6ae4aff5ba11c45a646bccfa8036c3e7a3d3449475c3ae3a8896c464d",
+          "frame_count": 1
+        }
+      ]
+    },
+    {
+      "catalog_id": "18000000-0000-0000-0000-000000000002",
+      "clinic_id": "clinic-b",
+      "display_label": "Synthetic CR phantom 2",
+      "study_uid": "1.2.826.0.1.3680043.10.543.18.2",
+      "series_uid": "1.2.826.0.1.3680043.10.543.18.2.1",
+      "study_count": 1,
+      "series_count": 1,
+      "instance_count": 2,
+      "instances": [
+        {
+          "file": "phantom-2-1.dcm",
+          "instance_uid": "1.2.826.0.1.3680043.10.543.18.2.1.1",
+          "sha256": "32cc368015aec777291aedd12c74d507f2e04a4f24f8a862cedf04ec683e4e4a",
+          "frame_count": 1
+        },
+        {
+          "file": "phantom-2-2.dcm",
+          "instance_uid": "1.2.826.0.1.3680043.10.543.18.2.1.2",
+          "sha256": "e1b4565ea9b0eb63286ffb387038d92efb119000179b9cd069612484ec15d6ff",
+          "frame_count": 1
+        }
+      ]
+    }
+  ]
+}

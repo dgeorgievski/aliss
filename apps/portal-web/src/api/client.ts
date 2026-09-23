@@ -7,6 +7,7 @@ export type Session =
       authenticated: true;
       role: Role;
       sessionEpoch: string;
+      expiresInSeconds: number;
       antiforgeryToken: string;
       landingRoute: string;
     };
@@ -16,11 +17,13 @@ export type CaseItem = {
   state: "AwaitingAssignment" | "Assigned";
   version: number;
 };
+export type DemoStudy = { demoStudyId: string; label: string };
 export type AssignmentTarget = { subjectId: string; displayLabel: string };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 
 const knownCodes = new Set([
   "invalid-study-uid",
+  "demo-study-not-found",
   "duplicate-case",
   "forbidden",
   "invalid-assignment-target",
@@ -104,7 +107,11 @@ export async function getSession(signal?: AbortSignal): Promise<Session> {
       (!value.authenticated ||
         (typeof value.role === "string" &&
           typeof value.sessionEpoch === "string" &&
-          typeof value.landingRoute === "string")),
+          typeof value.landingRoute === "string" &&
+          typeof value.expiresInSeconds === "number" &&
+          Number.isFinite(value.expiresInSeconds) &&
+          value.expiresInSeconds > 0 &&
+          value.expiresInSeconds <= 86400)),
   );
 }
 
@@ -179,8 +186,24 @@ async function mutate<T>(
   return decode(checkSession(response), guard);
 }
 
-export const createCase = (studyUid: string, token: string) =>
-  mutate("/bff/cases", "POST", { studyUid }, token, isCase);
+export const getDemoStudies = (signal?: AbortSignal) =>
+  request(
+    "/bff/demo-studies",
+    (value): value is { items: DemoStudy[] } =>
+      isObject(value) &&
+      Array.isArray(value.items) &&
+      value.items.every(
+        (item) =>
+          isObject(item) &&
+          typeof item.demoStudyId === "string" &&
+          typeof item.label === "string" &&
+          item.label.length <= 120,
+      ),
+    signal,
+  );
+
+export const createCase = (demoStudyId: string, token: string) =>
+  mutate("/bff/cases", "POST", { demoStudyId }, token, isCase);
 
 export async function assignCase(
   caseItem: CaseItem,

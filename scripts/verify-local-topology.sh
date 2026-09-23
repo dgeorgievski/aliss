@@ -13,9 +13,9 @@ fail() {
 }
 
 [ -f "$env_file" ] || fail missing-env
-compose() { docker compose --env-file "$env_file" -f "$compose_file" "$@"; }
+compose() { "$repo_dir/scripts/compose-local.sh" "$@"; }
 
-compose config --format json >"$tmp_dir/compose.json"
+compose --profile seed config --format json >"$tmp_dir/compose.json"
 jq -e '
   [.services | to_entries[] as $service | ($service.value.ports // [])[] |
     {service: $service.key, host_ip: .host_ip, published: (.published | tostring), target: .target, protocol: .protocol}]
@@ -29,6 +29,14 @@ jq -e '
   .services.api.environment.Browser__InternalIssuer == "http://keycloak:8080/realms/aliss" and
   .services.keycloak.environment.KC_HOSTNAME == "http://localhost:8080"
 ' "$tmp_dir/compose.json" >/dev/null || fail configured-origins
+
+jq -e '
+  .networks.imaging.internal == true and
+  ([.services | to_entries[] | select(.value.networks | has("imaging")) | .key] | sort)
+    == ["api", "orthanc", "seed-imaging"] and
+  .services.orthanc.environment.ORTHANC__DICOM_SERVER_ENABLED == "false" and
+  .services.orthanc.environment.ORTHANC__AUTHENTICATION_ENABLED == "true"
+' "$tmp_dir/compose.json" >/dev/null || fail private-imaging-network
 
 attempt=0
 until curl --noproxy '*' --max-time 3 -fsS http://127.0.0.1:8080/health/ready >/dev/null 2>&1; do
@@ -49,7 +57,7 @@ if grep -Fq 'keycloak:8080' "$tmp_dir/discovery.headers" "$tmp_dir/discovery.jso
   fail internal-hostname
 fi
 
-for service in keycloak api postgres; do
+for service in keycloak api postgres orthanc; do
   container=$(compose ps -q "$service")
   [ -n "$container" ] || fail "missing-$service"
   published=$(docker inspect "$container" --format '{{json .NetworkSettings.Ports}}')

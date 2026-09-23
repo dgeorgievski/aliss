@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "apps/portal-web/**"
+      - "apps/viewer-ohif/**"
+      - "scripts/imaging/**"
+      - "fixtures/xray/synthetic/**"
       - "services/case-api/**"
       - "deploy/local/**"
       - ".github/workflows/portal-regression.yml"

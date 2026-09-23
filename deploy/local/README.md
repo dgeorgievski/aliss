@@ -1,13 +1,23 @@
 # Local environment
 
-This directory contains the Stage 1 browser workflow environment for Apple
-Silicon macOS: the React portal edge, Keycloak, PostgreSQL, and the F# case API.
-The accepted browser workflow does not include Orthanc, OHIF, or DICOM data.
+Stage 1 runs the React portal, OHIF, F# API, Keycloak, PostgreSQL and a private
+Orthanc DICOMweb archive on Apple Silicon macOS. Only deterministic synthetic
+CR geometric phantoms are included; this is an engineering POC.
 
-Pin container image versions and verify `linux/arm64` support before adding them.
-Do not commit container volumes or credentials.
+Use the [synthetic viewing runbook](../../docs/runbooks/synthetic-viewing.md) for
+container-only startup, seeding, viewing, verification and shutdown. The
+[browser portal runbook](../../docs/runbooks/browser-portal.md) retains the
+predecessor workflow and developer checks.
 
-Use [the browser portal runbook](../../docs/runbooks/browser-portal.md). One edge
-listener on `127.0.0.1:8080` routes the exact portal authority
-`127.0.0.1:8080` and the exact Keycloak authority `localhost:8080`. Keycloak,
-the API, and PostgreSQL have no host ports.
+The sole published listener is `127.0.0.1:8080`; exact portal authority
+`127.0.0.1:8080` and Keycloak authority `localhost:8080` share that edge.
+Orthanc has no host ports or direct edge route. Its internal imaging network
+contains only the API, archive and one-shot synthetic seeder. Catalog publication
+uses the database network separately. Browser image access requires the
+case-scoped API path; archive credentials stay in ignored local environment.
+
+`compose.yml` is the primary demo configuration. Optional `seed` profile services
+run only through the explicit seed command. Archive and Python images use pinned
+manifest digests; actual ARM64 Orthanc 1.13.0 / DICOMweb 1.24 and uncompressed
+Explicit VR Little Endian CR were verified during feasibility. Compressed codecs
+and arbitrary datasets are not supported by that result.
