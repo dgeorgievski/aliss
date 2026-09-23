@@ -322,3 +322,40 @@ Default restoration recreates the API container with the same image/config;
 it is separate from the unchanged container used during the measured interval.
 
 Restored default API: `3f8e3623b889486c6263196b132aa2c3fc3bbf782c5494115a83a9af5d92f1ff`, created `2026-09-23T11:30:44.602993741Z`, started `11:30:44.774524657Z`; same API image. Portal container/image unchanged.
+
+## Independent review completion, 2026-09-23
+
+The narrowed workflow completed its authorized automated reviews before the
+12:11:08 UTC deadline. The reviewed target was
+`0c990f81dc35d95b6490439ab9f75ade350c32ff`; this closing documentation update
+changes no application, test or runtime input.
+
+- [Developer handoff](https://github.com/dgeorgievski/aliss/issues/13#issuecomment-5794058068):
+  default workflow 21/21, negative/history/privacy 30/30, genuine stable-runtime
+  15-minute expiry 3/3, focused Vite history 3/3, restored-default login 3/3.
+- [Independent QAS](https://github.com/dgeorgievski/aliss/issues/13#issuecomment-5794130231):
+  57/57 browser tests across Chromium, Firefox and WebKit; 42 portal and 54 backend
+  tests; browser-security and topology checks passed. A separate probe confirmed
+  actual Back traversal of the same consumed callback, generic rejection,
+  anonymous session and no prior form/status, supporting the test correction.
+- [Focused final Security/Privacy](https://github.com/dgeorgievski/aliss/issues/13#issuecomment-5794213322):
+  PASS with no new unresolved product finding. Independently verified narrow
+  Keycloak event-category suppression and 2/2 successful/rejected-input privacy
+  cases. An initial sandbox run had 0 passes and 2 failures; the approved run passed, as recorded
+  in the checkpoint. Historical logging failure remains recorded separately.
+
+QAS and Security distinguish their fresh executions from retained Developer
+expiry, Vite, concurrency/audit and infrastructure evidence. No redundant timed
+expiry, profile switch or disruptive test was performed by those reviewers.
+Accepted Stage 2 deferrals and documented browser instrumentation limits remain.
+
+Project fields verified after final review persistence: **Verifying / Human
+owner / Tier 2 / assurance-review**; Outcome unset. Native Safari manual smoke
+remains separately **BLOCKED** by human instruction. No browser-support narrowing,
+Safari driver attempt, host permission change or Demo advancement occurred.
+The next action belongs to the human: decide when to authorize and record that
+manual evidence. Automated assurance completion is not complete issue acceptance.
+
+The resumed test and evidence commits remain local. The workflow finished within
+its hour, so the conditional timeout push was not invoked. No push, merge,
+deployment or issue closure occurred during this resume.
