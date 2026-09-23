@@ -44,6 +44,11 @@ function responseSpecificReferrerPolicy(): Plugin {
     name: "aliss-response-specific-referrer-policy",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
+        if (request.headers.host !== "127.0.0.1:5173") {
+          response.statusCode = 400;
+          response.end();
+          return;
+        }
         const requestMethod = request.method;
         const requestUrl = request.url;
         const writeHead = response.writeHead;
@@ -82,20 +87,21 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
+    hmr: false,
     proxy: {
-      "/auth": { target: "http://127.0.0.1:8080", changeOrigin: false },
-      "/bff": { target: "http://127.0.0.1:8080", changeOrigin: false },
-      "/api": { target: "http://127.0.0.1:8080", changeOrigin: false },
-      "/signin-oidc": { target: "http://127.0.0.1:8080", changeOrigin: false },
+      "/auth": { target: "http://127.0.0.1:8080", changeOrigin: true },
+      "/bff": { target: "http://127.0.0.1:8080", changeOrigin: true },
+      "/api": { target: "http://127.0.0.1:8080", changeOrigin: true },
+      "/signin-oidc": { target: "http://127.0.0.1:8080", changeOrigin: true },
       "/signout-callback-oidc": {
         target: "http://127.0.0.1:8080",
-        changeOrigin: false,
+        changeOrigin: true,
       },
-      "/health": { target: "http://127.0.0.1:8080", changeOrigin: false },
+      "/health": { target: "http://127.0.0.1:8080", changeOrigin: true },
     },
     headers: {
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' ws://127.0.0.1:5173; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'self'",
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self' http://localhost:8080; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'self'",
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Permissions-Policy":

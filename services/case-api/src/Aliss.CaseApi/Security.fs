@@ -10,7 +10,9 @@ open System.Threading
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Authentication
 open Microsoft.AspNetCore.Authentication.Cookies
+open Microsoft.AspNetCore.Authentication.OpenIdConnect
 open Microsoft.AspNetCore.Http
+open Microsoft.Extensions.DependencyInjection
 
 type BrowserSecuritySettings = {
   PortalOrigin: string
@@ -24,6 +26,7 @@ type BrowserSecuritySettings = {
 
 module BrowserSecurity =
   let expectedPortalOrigin = "http://127.0.0.1:8080"
+  let vitePortalOrigin = "http://127.0.0.1:5173"
   let expectedKeycloakOrigin = "http://localhost:8080"
   let expectedPublicIssuer = expectedKeycloakOrigin + "/realms/aliss"
   let expectedInternalIssuer = "http://keycloak:8080/realms/aliss"
@@ -31,7 +34,7 @@ module BrowserSecurity =
   let validateSettings isDevelopment settings =
     let errors = ResizeArray<string>()
     if not isDevelopment then errors.Add "The Stage 1 browser topology is Development-only."
-    if settings.PortalOrigin <> expectedPortalOrigin then errors.Add "PortalOrigin must be the reviewed loopback origin."
+    if settings.PortalOrigin <> expectedPortalOrigin && settings.PortalOrigin <> vitePortalOrigin then errors.Add "PortalOrigin must be the reviewed loopback origin."
     if settings.KeycloakOrigin <> expectedKeycloakOrigin then errors.Add "KeycloakOrigin must use its distinct reviewed loopback host."
     if settings.PublicIssuer <> expectedPublicIssuer then errors.Add "PublicIssuer must match the reviewed issuer."
     if settings.InternalIssuer <> expectedInternalIssuer then errors.Add "InternalIssuer must match the reviewed Compose endpoint."
@@ -48,7 +51,13 @@ module BrowserSecurity =
     && allowed.Contains value
 
   let isExpectedOrigin (ctx: HttpContext) =
-    String.Equals(ctx.Request.Headers.Origin.ToString(), expectedPortalOrigin, StringComparison.Ordinal)
+    let settings = ctx.RequestServices.GetRequiredService<BrowserSecuritySettings>()
+    String.Equals(ctx.Request.Headers.Origin.ToString(), settings.PortalOrigin, StringComparison.Ordinal)
+
+  let configureLiteralClaims (options: OpenIdConnectOptions) =
+    options.MapInboundClaims <- false
+    options.TokenValidationParameters.NameClaimType <- "sub"
+    options.TokenValidationParameters.RoleClaimType <- "role"
 
   let randomHandle () =
     RandomNumberGenerator.GetBytes(32)
@@ -145,6 +154,62 @@ type BoundedExpiringStore<'T>(capacity: int, lifetime: TimeSpan, ?clock: unit ->
     lock gate (fun () -> this.PruneUnsafe(now()); entries.Count)
 
   member _.Capacity = capacity
+
+/// A reservation is finalized once, at the framework's final properties serialization seam.
+/// Values are protected immutable snapshots; the browser sees only the random reference.
+type private OidcTransaction = { Kind: string; Purpose: string; Snapshot: string option }
+
+type ReferenceStateFormat(inner: ISecureDataFormat<AuthenticationProperties>, capacity: int, lifetime: TimeSpan, ?clock: unit -> DateTimeOffset) =
+  let store = BoundedExpiringStore<OidcTransaction>(capacity, lifetime, ?clock = clock)
+  let gate = obj()
+  let kindKey = "aliss.transaction.kind"
+  let handleKey = "aliss.transaction.handle"
+  let item (properties: AuthenticationProperties) key =
+    if isNull properties then null else
+      match properties.Items.TryGetValue key with | true, value -> value | _ -> null
+  let validHandle (value: string) =
+    not (isNull value) && value.Length = 43
+    && value |> Seq.forall (fun c -> Char.IsAsciiLetterOrDigit c || c = '-' || c = '_')
+  let protect (properties: AuthenticationProperties) purpose =
+    lock gate (fun () ->
+      let handle = item properties handleKey
+      let kind = item properties kindKey
+      if not (validHandle handle) then raise (InvalidOperationException "invalid-auth-transaction")
+      match store.TryGet handle with
+      | Some entry when entry.Kind = kind && entry.Snapshot.IsNone ->
+        let snapshot = inner.Protect(properties, purpose)
+        if store.TryReplace(handle, { entry with Purpose = purpose; Snapshot = Some snapshot }) then handle
+        else raise (InvalidOperationException "invalid-auth-transaction")
+      | _ -> raise (InvalidOperationException "invalid-auth-transaction"))
+  let unprotect handle purpose =
+    if not (validHandle handle) then null else
+      lock gate (fun () ->
+        match store.TryTake handle with
+        | Some entry when String.Equals(entry.Purpose, purpose, StringComparison.Ordinal) ->
+          match entry.Snapshot with
+          | Some snapshot ->
+            let properties = inner.Unprotect(snapshot, purpose)
+            if item properties kindKey = entry.Kind && item properties handleKey = handle then properties else null
+          | None -> null
+        | _ -> null)
+
+  member _.TryReserve(kind: string, properties: AuthenticationProperties) =
+    if kind <> "login" && kind <> "logout" then invalidArg "kind" "Unknown authentication transaction."
+    lock gate (fun () ->
+      match store.TryAdd { Kind = kind; Purpose = null; Snapshot = None } with
+      | Some handle ->
+        properties.Items[kindKey] <- kind
+        properties.Items[handleKey] <- handle
+        true
+      | None -> false)
+
+  member _.IsKind(properties, kind) = item properties kindKey = kind
+  member _.Count = store.Count
+  interface ISecureDataFormat<AuthenticationProperties> with
+    member _.Protect(properties) = protect properties null
+    member _.Protect(properties, purpose) = protect properties purpose
+    member _.Unprotect(handle) = unprotect handle null
+    member _.Unprotect(handle, purpose) = unprotect handle purpose
 
 type BoundedTicketStore(capacity: int, lifetime: TimeSpan) =
   let tickets = BoundedExpiringStore<AuthenticationTicket>(capacity, lifetime)

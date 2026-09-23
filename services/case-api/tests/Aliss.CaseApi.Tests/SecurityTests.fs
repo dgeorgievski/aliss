@@ -6,6 +6,13 @@ open System.Security.Claims
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Authentication
 open Microsoft.AspNetCore.Authentication.Cookies
+open Microsoft.AspNetCore.Authentication.OpenIdConnect
+open Microsoft.AspNetCore.DataProtection
+open Microsoft.AspNetCore.Http
+open Microsoft.Extensions.DependencyInjection
+open Microsoft.IdentityModel.Tokens
+open Microsoft.IdentityModel.JsonWebTokens
+open System.Text
 open Xunit
 open Aliss.CaseApi
 
@@ -154,3 +161,105 @@ type SecurityTests() =
     let encoded = codecAtIssue.Encode { operation = "cases"; clinic = "clinic-a"; subject = "dispatcher-a"; role = "dispatcher"; position = "position"; issuedAt = issued.ToUnixTimeSeconds() }
     let codecLater = CursorCodec(String('k', 32), fun () -> issued.AddMinutes 16.0)
     Assert.True(codecLater.TryDecode(encoded, "cases", "clinic-a", "dispatcher-a", "dispatcher").IsNone)
+
+  [<Fact>]
+  member _.``Vite is explicit development only and Origins are exclusive``() =
+    let vite = { validSettings with PortalOrigin = BrowserSecurity.vitePortalOrigin }
+    Assert.True(BrowserSecurity.validateSettings true vite |> Result.isOk)
+    Assert.True(BrowserSecurity.validateSettings false vite |> Result.isError)
+    for settings in [ validSettings; vite ] do
+      let services = ServiceCollection().AddSingleton<BrowserSecuritySettings>(settings).BuildServiceProvider()
+      let ctx = DefaultHttpContext(RequestServices = services)
+      for origin in [ settings.PortalOrigin; "null"; ""; "http://localhost:8080"; (if settings = vite then validSettings.PortalOrigin else vite.PortalOrigin) ] do
+        ctx.Request.Headers.Origin <- origin
+        Assert.Equal((origin = settings.PortalOrigin), BrowserSecurity.isExpectedOrigin ctx)
+    for origin in [ "http://127.0.0.1:5173/"; "http://localhost:5173"; "http://127.0.0.1:5174"; "http://127.0.0.1:8080,http://127.0.0.1:5173" ] do
+      Assert.True(BrowserSecurity.validateSettings true { validSettings with PortalOrigin = origin } |> Result.isError)
+
+  [<Fact>]
+  member _.``configured token handler validates literal subject and role``() = task {
+    let options = OpenIdConnectOptions()
+    BrowserSecurity.configureLiteralClaims options
+    let key = SymmetricSecurityKey(Encoding.UTF8.GetBytes(String('k', 64)))
+    let issuer = "https://synthetic.invalid"
+    let handler = options.TokenHandler :?> JsonWebTokenHandler
+    let token = handler.CreateToken(SecurityTokenDescriptor(
+      Issuer = issuer, Audience = "synthetic", Expires = Nullable(DateTime.UtcNow.AddMinutes 1.0),
+      Subject = ClaimsIdentity([ Claim("sub", "synthetic-subject"); Claim("role", "clinic-user"); Claim("clinic", "clinic-a") ]),
+      SigningCredentials = SigningCredentials(key, SecurityAlgorithms.HmacSha256)))
+    let parameters = options.TokenValidationParameters
+    parameters.ValidIssuer <- issuer
+    parameters.ValidAudience <- "synthetic"
+    parameters.IssuerSigningKey <- key
+    let! result = handler.ValidateTokenAsync(token, parameters)
+    Assert.True(result.IsValid)
+    let principal = ClaimsPrincipal(result.ClaimsIdentity)
+    Assert.Equal("synthetic-subject", principal.FindFirstValue "sub")
+    Assert.True(principal.IsInRole "clinic-user")
+    Assert.Null(principal.FindFirst ClaimTypes.NameIdentifier)
+    Assert.True(Program.identityFromPrincipal principal |> Result.isOk)
+  }
+
+  [<Fact>]
+  member _.``reference state snapshots final properties binds purpose and consumes once``() =
+    let inner = PropertiesDataFormat(EphemeralDataProtectionProvider().CreateProtector("test", "oidc"))
+    let store = ReferenceStateFormat(inner, 64, TimeSpan.FromMinutes 5.0)
+    let format = store :> ISecureDataFormat<AuthenticationProperties>
+    let properties = AuthenticationProperties(RedirectUri = "/create")
+    Assert.True(store.TryReserve("login", properties))
+    properties.Items[".xsrf"] <- "synthetic-correlation"
+    properties.Items["code_verifier"] <- "synthetic-verifier"
+    let handle = format.Protect(properties, "purpose")
+    Assert.Matches("^[A-Za-z0-9_-]{43}$", handle)
+    properties.Items["code_verifier"] <- "mutated"
+    Assert.Throws<InvalidOperationException>(fun () -> format.Protect(properties) |> ignore) |> ignore
+    let recovered = format.Unprotect(handle, "purpose")
+    Assert.Equal("synthetic-verifier", recovered.Items["code_verifier"])
+    Assert.Equal("synthetic-correlation", recovered.Items[".xsrf"])
+    Assert.True(store.IsKind(recovered, "login"))
+    Assert.False(store.IsKind(recovered, "logout"))
+    Assert.Null(format.Unprotect(handle, "purpose"))
+    let logout = AuthenticationProperties()
+    Assert.True(store.TryReserve("logout", logout))
+    let logoutHandle = format.Protect logout
+    Assert.True(store.IsKind(format.Unprotect(logoutHandle, null), "logout"))
+    let other = AuthenticationProperties()
+    Assert.True(store.TryReserve("login", other))
+    let otherHandle = format.Protect(other, "one")
+    Assert.Null(format.Unprotect(otherHandle, "two"))
+    Assert.Null(format.Unprotect(otherHandle, "one"))
+
+  [<Fact>]
+  member _.``state reservation never renews shares capacity and rejects malformed or restarted handles``() =
+    let mutable now = DateTimeOffset.Parse "2026-01-01T00:00:00Z"
+    let inner = PropertiesDataFormat(EphemeralDataProtectionProvider().CreateProtector("test"))
+    let store = ReferenceStateFormat(inner, 1, TimeSpan.FromMinutes 5.0, fun () -> now)
+    let format = store :> ISecureDataFormat<AuthenticationProperties>
+    let properties = AuthenticationProperties()
+    Assert.True(store.TryReserve("login", properties))
+    Assert.False(store.TryReserve("logout", AuthenticationProperties()))
+    now <- now.AddMinutes 4.0
+    let handle = format.Protect properties
+    let restarted = ReferenceStateFormat(inner, 1, TimeSpan.FromMinutes 5.0) :> ISecureDataFormat<AuthenticationProperties>
+    Assert.Null(restarted.Unprotect handle)
+    now <- now.AddMinutes 1.0
+    Assert.Null(format.Unprotect handle)
+    let expired = AuthenticationProperties()
+    Assert.True(store.TryReserve("logout", expired))
+    now <- now.AddMinutes 5.0
+    Assert.Throws<InvalidOperationException>(fun () -> format.Protect expired |> ignore) |> ignore
+    for malformed in [ null; ""; "unknown"; String('a', 100000); String('!', 43); String('a', 43) ] do
+      Assert.Null(format.Unprotect malformed)
+    Assert.Throws<InvalidOperationException>(fun () -> format.Protect(AuthenticationProperties()) |> ignore) |> ignore
+
+  [<Fact>]
+  member _.``concurrent state consumption has exactly one winner``() =
+    let inner = PropertiesDataFormat(EphemeralDataProtectionProvider().CreateProtector("test"))
+    let store = ReferenceStateFormat(inner, 64, TimeSpan.FromMinutes 5.0)
+    let format = store :> ISecureDataFormat<AuthenticationProperties>
+    let properties = AuthenticationProperties()
+    Assert.True(store.TryReserve("login", properties))
+    let handle = format.Protect properties
+    let winners = ConcurrentBag<AuthenticationProperties>()
+    Parallel.For(0, 32, fun _ -> let value = format.Unprotect handle in if not (isNull value) then winners.Add value) |> ignore
+    Assert.Single winners |> ignore

@@ -1,0 +1,5 @@
+# Explicit mutually exclusive Development portal origin; no extra publication.
+services:
+  api:
+    environment:
+      Browser__PortalOrigin: http://127.0.0.1:5173

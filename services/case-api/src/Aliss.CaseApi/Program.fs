@@ -10,6 +10,7 @@ open Microsoft.AspNetCore.Authentication
 open Microsoft.AspNetCore.Authentication.Cookies
 open Microsoft.AspNetCore.Authentication.JwtBearer
 open Microsoft.AspNetCore.Authentication.OpenIdConnect
+open Microsoft.AspNetCore.DataProtection
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Http
@@ -309,7 +310,9 @@ module Program =
       | Ok value -> value
       | Error reason -> raise (InvalidOperationException reason)
     let ticketStore = BoundedTicketStore(128, TimeSpan.FromMinutes 15.0)
-    let challengeStore = BoundedExpiringStore<string>(64, TimeSpan.FromMinutes 5.0)
+    let mutable stateFormat: ReferenceStateFormat option = None
+    builder.Services.AddSingleton<BrowserSecuritySettings>(validated) |> ignore
+    builder.Services.AddDataProtection() |> ignore
     let cursorCodec = CursorCodec(validated.CursorKey)
 
     builder.Services.AddHealthChecks() |> ignore
@@ -345,6 +348,7 @@ module Program =
       options.Events.OnRedirectToLogin <- fun context -> context.Response.StatusCode <- 401; Task.CompletedTask
       options.Events.OnRedirectToAccessDenied <- fun context -> context.Response.StatusCode <- 403; Task.CompletedTask) |> ignore
     authentication.AddOpenIdConnect(oidcScheme, fun options ->
+      BrowserSecurity.configureLiteralClaims options
       options.SignInScheme <- portalScheme
       options.Authority <- validated.PublicIssuer
       options.MetadataAddress <- validated.PublicIssuer + "/.well-known/openid-configuration"
@@ -378,19 +382,21 @@ module Program =
       options.Backchannel.Timeout <- TimeSpan.FromSeconds 5.0
       options.TokenValidationParameters <- TokenValidationParameters(ValidateIssuer = true, ValidIssuer = validated.PublicIssuer, ValidateAudience = true, ValidAudience = validated.ClientId, ValidateLifetime = true, NameClaimType = "sub", RoleClaimType = "role")
       options.Events.OnRedirectToIdentityProvider <- fun context ->
-        match context.Properties.Items.TryGetValue "challenge_handle" with
-        | true, handle when challengeStore.TryReplace(handle, context.ProtocolMessage.State) ->
-          context.ProtocolMessage.State <- handle
-          Task.CompletedTask
-        | _ ->
-          context.HandleResponse()
-          context.Response.StatusCode <- 503
-          context.Response.Headers.RetryAfter <- "60"
-          context.Response.WriteAsJsonAsync({| title = "Request could not be completed"; status = 503; code = "auth-capacity"; correlationId = context.HttpContext.TraceIdentifier |})
+        context.ProtocolMessage.RedirectUri <- validated.PortalOrigin + "/signin-oidc"
+        context.ProtocolMessage.Prompt <- "login"
+        Task.CompletedTask
+      options.Events.OnRedirectToIdentityProviderForSignOut <- fun context ->
+        context.ProtocolMessage.PostLogoutRedirectUri <- validated.PortalOrigin + "/signout-callback-oidc"
+        Task.CompletedTask
       options.Events.OnMessageReceived <- fun context ->
-        match challengeStore.TryTake context.ProtocolMessage.State with
-        | Some protectedState -> context.ProtocolMessage.State <- protectedState; Task.CompletedTask
-        | None -> context.Fail "Authentication response could not be completed."; Task.CompletedTask
+        if not (stateFormat.Value.IsKind(context.Properties, "login")) then
+          context.Fail "Authentication response could not be completed."
+        Task.CompletedTask
+      options.Events.OnSignedOutCallbackRedirect <- fun context ->
+        if not (stateFormat.Value.IsKind(context.Properties, "logout")) then
+          context.HandleResponse()
+          context.Response.Redirect(validated.PortalOrigin + "/error")
+        Task.CompletedTask
       options.Events.OnTokenValidated <- fun context ->
         match identityFromPrincipal context.Principal with
         | Error _ -> context.Fail "Invalid identity contract."
@@ -402,7 +408,15 @@ module Program =
         Task.CompletedTask) |> ignore
     builder.Services.AddAuthorization() |> ignore
 
+    builder.Services.AddOptions<OpenIdConnectOptions>(oidcScheme).Configure<IDataProtectionProvider>(fun options provider ->
+      let inner = PropertiesDataFormat(provider.CreateProtector("Aliss.Oidc.ReferenceState", oidcScheme, "v1"))
+      let format = ReferenceStateFormat(inner, 64, TimeSpan.FromMinutes 5.0)
+      stateFormat <- Some format
+      options.StateDataFormat <- format) |> ignore
+
     let app = builder.Build()
+    // Materialize options before accepting any reservation.
+    app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<OpenIdConnectOptions>>().Get(oidcScheme) |> ignore
     app.Use(Func<HttpContext, RequestDelegate, Task>(fun ctx next ->
       if ctx.Request.Path.StartsWithSegments(PathString "/health") || String.Equals(ctx.Request.Host.Value, "127.0.0.1:8080", StringComparison.Ordinal) then next.Invoke(ctx)
       else ctx.Response.StatusCode <- 400; Task.CompletedTask)) |> ignore
@@ -438,20 +452,29 @@ module Program =
         let returnUrl = ctx.Request.Form.["returnUrl"].ToString()
         if not (BrowserSecurity.isAllowedReturnUrl returnUrl) then problem 400 "invalid-return-url" ctx
         else
-          match challengeStore.TryAdd "" with
-          | None ->
+          let properties = AuthenticationProperties(RedirectUri = validated.PortalOrigin + returnUrl)
+          if not (stateFormat.Value.TryReserve("login", properties)) then
             ctx.Response.Headers.RetryAfter <- "60"
             problem 503 "auth-capacity" ctx
-          | Some handle ->
-            let properties = AuthenticationProperties(RedirectUri = validated.PortalOrigin + returnUrl)
-            properties.Items["challenge_handle"] <- handle
-            Results.Challenge(properties, [| oidcScheme |]) :> IResult)) |> ignore
+          else
+            try
+              ctx.ChallengeAsync(oidcScheme, properties).GetAwaiter().GetResult()
+              Results.Empty
+            with _ -> problem 503 "authentication-unavailable" ctx)) |> ignore
 
     app.MapPost("/auth/logout", Func<HttpContext, IResult>(fun ctx ->
       if not (validFormRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx
       else
         ctx.SignOutAsync(portalScheme).GetAwaiter().GetResult()
-        Results.SignOut(AuthenticationProperties(RedirectUri = validated.PortalOrigin + "/signed-out"), [| oidcScheme |]) :> IResult)) |> ignore
+        let properties = AuthenticationProperties(RedirectUri = validated.PortalOrigin + "/signed-out")
+        if not (stateFormat.Value.TryReserve("logout", properties)) then
+          ctx.Response.Headers.RetryAfter <- "60"
+          problem 503 "auth-capacity" ctx
+        else
+          try
+            ctx.SignOutAsync(oidcScheme, properties).GetAwaiter().GetResult()
+            Results.Empty
+          with _ -> Results.Redirect(validated.PortalOrigin + "/signed-out") :> IResult)) |> ignore
 
     app.MapPost("/api/cases", Func<HttpContext, IResult>(createCase app.Configuration bearerScheme antiforgery false)) |> ignore
     app.MapGet("/api/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec bearerScheme)) |> ignore
