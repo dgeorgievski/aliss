@@ -386,6 +386,9 @@ module Program =
         context.ProtocolMessage.Prompt <- "login"
         Task.CompletedTask
       options.Events.OnRedirectToIdentityProviderForSignOut <- fun context ->
+        // Tokens are deliberately not retained; Keycloak requires the fixed client
+        // identifier to validate the post-logout URI without an id_token_hint.
+        context.ProtocolMessage.ClientId <- validated.ClientId
         context.ProtocolMessage.PostLogoutRedirectUri <- validated.PortalOrigin + "/signout-callback-oidc"
         Task.CompletedTask
       options.Events.OnMessageReceived <- fun context ->
