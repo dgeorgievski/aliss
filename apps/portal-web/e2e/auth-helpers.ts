@@ -96,13 +96,13 @@ async function loginInternal(
   setPhase("login-post-and-idp-redirect");
   await signIn.click();
   const submitted = await loginRequest;
-  await assertRedirectMetadata(page, submitted);
   expect(
     new URLSearchParams(submitted.postData() ?? "").has(
       "__RequestVerificationToken",
     ),
   ).toBe(true);
   expect(submitted.headers()["origin"]).toBe(portalOrigin);
+  await assertRedirectMetadata(page, submitted);
   await expect
     .poll(() => new URL(page.url()).origin === identityOrigin)
     .toBe(true);
