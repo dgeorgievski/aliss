@@ -13,19 +13,19 @@ set +a
 
 compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
 token() {
-  curl -fsS \
+  curl --noproxy '*' -fsS \
     -d client_id=aliss-case-api \
     -d grant_type=password \
     --data-urlencode "username=$1" \
     --data-urlencode "password=$ALISS_DEMO_PASSWORD" \
-    http://127.0.0.1:8081/realms/aliss/protocol/openid-connect/token |
+    http://localhost:8080/realms/aliss/protocol/openid-connect/token |
     jq -er .access_token
 }
 request_status() {
   output=$1
   bearer=$2
   shift 2
-  curl -sS -o "$output" -w '%{http_code}' -H "Authorization: Bearer $bearer" "$@"
+  curl --noproxy '*' -sS -o "$output" -w '%{http_code}' -H "Authorization: Bearer $bearer" "$@"
 }
 assert_problem() {
   response_file=$1
@@ -43,7 +43,7 @@ wait_for_http() {
   description=$1
   url=$2
   attempts=0
-  until curl -fsS "$url" >/dev/null 2>&1; do
+  until curl --noproxy '*' -fsS "$url" >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 60 ]; then
       echo "Timed out waiting for $description." >&2
@@ -54,11 +54,13 @@ wait_for_http() {
 }
 
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/aliss-workflow.XXXXXX")
-trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+phase=initialization
+trap 'result=$?; rm -rf "$tmp_dir"; if [ "$result" -ne 0 ]; then echo "workflow-failed phase=$phase" >&2; fi' EXIT HUP INT TERM
 
 wait_for_http "case API readiness" http://127.0.0.1:8080/health/ready
-wait_for_http "Keycloak discovery" http://127.0.0.1:8081/realms/aliss/.well-known/openid-configuration
+wait_for_http "Keycloak discovery" http://localhost:8080/realms/aliss/.well-known/openid-configuration
 
+phase=synthetic-token-grants
 clinic_user_token=$(token clinic-user-a)
 dispatcher_token=$(token dispatcher-a)
 administrator_token=$(token administrator-a)
@@ -73,6 +75,7 @@ invalid_uid="2.25.0999.$(date +%s).$$"
 cases_before=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")
 audits_before=$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from audit_events;")
 
+phase=authorization-negatives
 authentication_status=$(request_status "$tmp_dir/authentication.json" "not-a-jwt" \
   -H 'Content-Type: application/json' \
   -d "{\"studyUid\":\"$synthetic_uid\"}" \
@@ -98,6 +101,7 @@ fi
 [ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from cases;")" = "$cases_before" ]
 [ "$(compose exec -T postgres psql -U aliss_app -d aliss -Atc "select count(*) from audit_events;")" = "$audits_before" ]
 
+phase=create-and-duplicate-concurrency
 create_status=$(request_status "$tmp_dir/create.json" "$clinic_user_token" \
   -H 'Content-Type: application/json' \
   -d "{\"studyUid\":\"$synthetic_uid\"}" \
@@ -187,15 +191,40 @@ concurrent_assigned_audit_count=$(compose exec -T postgres psql -U aliss_app -d 
 [ "$concurrent_created_audit_count" = 1 ]
 [ "$concurrent_assigned_audit_count" = 0 ]
 
-list_status=$(request_status "$tmp_dir/list.json" "$dispatcher_token" \
-  'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
-[ "$list_status" = 200 ]
-jq -e --arg case_id "$case_id" 'any(.[]; (.caseId | tostring) == $case_id)' "$tmp_dir/list.json" >/dev/null
-
-cross_list_status=$(request_status "$tmp_dir/cross-list.json" "$cross_clinic_dispatcher_token" \
-  'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
-[ "$cross_list_status" = 200 ]
-jq -e --arg case_id "$case_id" 'all(.[]; (.caseId | tostring) != $case_id)' "$tmp_dir/cross-list.json" >/dev/null
+phase=paginated-discovery
+# Retained synthetic data can exceed one page. Follow only server-issued cursors;
+# require the new case in the owning clinic and absent from every foreign page.
+assert_list_membership() {
+  list_token=$1
+  expected_present=$2
+  output=$3
+  next_cursor=""
+  page_count=0
+  while :; do
+    page_count=$((page_count + 1))
+    [ "$page_count" -le 100 ]
+    if [ -z "$next_cursor" ]; then
+      list_code=$(request_status "$output" "$list_token" 'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
+    else
+      list_code=$(request_status "$output" "$list_token" -G --data-urlencode "cursor=$next_cursor" 'http://127.0.0.1:8080/api/cases?state=awaiting-assignment')
+    fi
+    [ "$list_code" = 200 ]
+    if jq -e --arg case_id "$case_id" 'any(.items[]; (.caseId | tostring) == $case_id)' "$output" >/dev/null; then
+      [ "$expected_present" = true ]
+      return
+    fi
+    next_cursor=$(jq -r '.nextCursor // empty' "$output")
+    if [ -z "$next_cursor" ]; then
+      [ "$expected_present" = false ]
+      return
+    fi
+  done
+}
+assert_list_membership "$dispatcher_token" true "$tmp_dir/list.json"
+assert_list_membership "$cross_clinic_dispatcher_token" false "$tmp_dir/cross-list.json"
+list_status=200
+cross_list_status=200
+phase=assignment-and-audit
 
 missing_precondition_status=$(request_status "$tmp_dir/missing-precondition.json" "$dispatcher_token" \
   -X PUT \
@@ -297,10 +326,12 @@ scan_canary() {
   fi
 }
 
+phase=exact-canary-logs
 compose_services=$(compose config --services)
 for service in $compose_services; do
   service_log="$tmp_dir/compose-$service.log"
   compose logs "$service" >"$service_log"
+  [ -s "$service_log" ] || { echo "workflow-failed empty-service-log" >&2; exit 1; }
   scan_canary "$service" valid-study-uid "$synthetic_uid" "$service_log"
   scan_canary "$service" concurrent-study-uid "$concurrent_uid" "$service_log"
   scan_canary "$service" invalid-study-uid "$invalid_uid" "$service_log"

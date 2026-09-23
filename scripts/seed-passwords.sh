@@ -12,7 +12,7 @@ set +a
 : "${ALISS_DEMO_PASSWORD:?set in deploy/local/.env}"
 compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
 attempts=0
-until curl -fsS http://127.0.0.1:8081/realms/aliss/.well-known/openid-configuration >/dev/null 2>&1; do
+until curl --noproxy '*' -fsS http://localhost:8080/realms/aliss/.well-known/openid-configuration >/dev/null 2>&1; do
   attempts=$((attempts + 1))
   if [ "$attempts" -ge 60 ]; then
     echo "Timed out waiting for Keycloak discovery." >&2

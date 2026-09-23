@@ -2,6 +2,10 @@
 
 Engineering proof of concept for a browser-based plain X-ray workflow.
 
+The synthetic browser case workflow lives in `apps/portal-web` and
+`services/case-api`. See the [local browser runbook](docs/runbooks/browser-portal.md)
+for its exact loopback topology, checks, and named-volume reset.
+
 ## Intended components
 
 - React and TypeScript portal

@@ -1,0 +1,6 @@
+# Use after the canonical deploy/local/compose.yml. Does not change topology.
+services:
+  api:
+    image: aliss13-remediation-api:local
+  portal:
+    image: aliss13-remediation-portal:local
