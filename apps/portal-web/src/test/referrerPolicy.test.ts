@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { referrerPolicyForRequest } from "../../vite.config";
+import {
+  isCanonicalDevelopmentRequest,
+  referrerPolicyForRequest,
+} from "../../vite.config";
 
 describe("Vite response-specific referrer policy", () => {
   it.each([
@@ -69,5 +72,29 @@ describe("Vite response-specific referrer policy", () => {
     expect(referrerPolicyForRequest("POST", "/", "text/html")).toBe(
       "no-referrer",
     );
+  });
+});
+
+describe("Vite canonical request boundary", () => {
+  it("accepts only exact raw authority and origin-form request targets", () => {
+    expect(
+      isCanonicalDevelopmentRequest("127.0.0.1:5173", "/auth/session"),
+    ).toBe(true);
+    for (const host of [
+      "localhost:5173",
+      "127.0.0.1",
+      "127.0.0.1:8080",
+      "attacker.invalid",
+      "127.0.0.1:5173,localhost:5173",
+    ])
+      expect(isCanonicalDevelopmentRequest(host, "/auth/session")).toBe(false);
+    for (const target of [
+      "http://localhost:8080/realms/aliss",
+      "//localhost:8080/",
+      "",
+    ])
+      expect(isCanonicalDevelopmentRequest("127.0.0.1:5173", target)).toBe(
+        false,
+      );
   });
 });

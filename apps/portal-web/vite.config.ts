@@ -39,12 +39,22 @@ export function referrerPolicyForRequest(
     : "same-origin";
 }
 
+export function isCanonicalDevelopmentRequest(host = "", requestUrl = "") {
+  return (
+    host === "127.0.0.1:5173" &&
+    requestUrl.startsWith("/") &&
+    !requestUrl.startsWith("//")
+  );
+}
+
 function responseSpecificReferrerPolicy(): Plugin {
   return {
     name: "aliss-response-specific-referrer-policy",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.headers.host !== "127.0.0.1:5173") {
+        if (!isCanonicalDevelopmentRequest(request.headers.host, request.url)) {
+          response.setHeader("Referrer-Policy", "no-referrer");
+          response.setHeader("Cache-Control", "no-store");
           response.statusCode = 400;
           response.end();
           return;
