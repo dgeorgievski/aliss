@@ -57,6 +57,8 @@ export default class SanitizedReporter implements Reporter {
         value,
       ) ||
       value ===
+        "interactive evidence: surviving-session-password-required=true explicit-identity-restart=true" ||
+      value ===
         "redirect evidence: intermediate-header-unavailable=true separate-http-policy-probe=required" ||
       value ===
         "fixed-expiry evidence: active-near-900s=true expired-within-bound=true mutation401=true prior-form-cleared=true"

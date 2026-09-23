@@ -120,6 +120,18 @@ async function loginInternal(
       `${portalOrigin}/signin-oidc`,
   ).toBe(true);
   setPhase("interactive-credentials");
+  await expect(page.locator("#password")).toBeVisible();
+  if (!(await page.locator("#username").isVisible())) {
+    // Keycloak prompt=login can retain the existing username while requiring
+    // its password. Use its explicit restart control to choose another user;
+    // never accept a silent return or clear IdP cookies to fake account switch.
+    await expect(page.locator("#reset-login")).toBeVisible();
+    await page.locator("#reset-login").click();
+    console.log(
+      "interactive evidence: surviving-session-password-required=true explicit-identity-restart=true",
+    );
+  }
+  await expect(page.locator("#username")).toBeVisible();
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(password);
   setPhase("callback-and-landing");
