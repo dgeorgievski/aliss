@@ -1,0 +1,63 @@
+import type {
+  FullResult,
+  Reporter,
+  TestCase,
+  TestResult,
+} from "@playwright/test/reporter";
+
+// Browser failures can contain callback URLs, fill values and DOM content.
+// Emit only fixed test titles/status; never serialize errors, steps or attachments.
+export default class SanitizedReporter implements Reporter {
+  onTestEnd(test: TestCase, result: TestResult) {
+    console.log(
+      `${test.parent.project()?.name ?? "browser"}: ${test.title}: ${result.status}`,
+    );
+    for (const error of result.errors) {
+      // Source line numbers help local diagnosis without disclosing any runtime data.
+      if (error.location)
+        console.log(`failure-source-line: ${error.location.line}`);
+      const phase = error.message?.match(
+        /Interactive synthetic login failed phase=([a-z-]+)/,
+      )?.[1];
+      if (
+        phase &&
+        [
+          "bootstrap",
+          "login-post-and-idp-redirect",
+          "authorization-parameters",
+          "interactive-credentials",
+          "callback-and-landing",
+        ].includes(phase)
+      )
+        console.log(`login-failure-phase: ${phase}`);
+      const source = error.stack?.match(
+        /\/e2e\/([a-z-]+\.(?:spec\.)?ts):(\d+):\d+/,
+      );
+      if (source) console.log(`failure-source: ${source[1]}:${source[2]}`);
+    }
+  }
+  onStdOut(chunk: string | Buffer) {
+    const value = chunk.toString().trim();
+    if (
+      /^history evidence: restored-persisted=(true|false) prior-user-content-cleared=true$/.test(
+        value,
+      ) ||
+      /^cookie evidence: callback-header-unavailable=\d+ callback-jar-present=true server-validated-session=true$/.test(
+        value,
+      ) ||
+      value ===
+        "redirect evidence: intermediate-header-unavailable=true separate-http-policy-probe=required" ||
+      value ===
+        "fixed-expiry evidence: active-near-900s=true expired-within-bound=true mutation401=true prior-form-cleared=true"
+    )
+      console.log(value);
+  }
+  onEnd(result: FullResult) {
+    console.log(`browser-suite: ${result.status}`);
+  }
+  onError() {
+    console.error(
+      "browser-suite: runner error (sensitive diagnostics suppressed)",
+    );
+  }
+}

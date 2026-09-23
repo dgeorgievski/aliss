@@ -3,10 +3,8 @@ import { login, logout, portalOrigin } from "./auth-helpers";
 
 test.describe.configure({ mode: "serial" });
 test.beforeEach(() => {
-  test.skip(
-    !process.env.ALISS_DEMO_PASSWORD,
-    "local synthetic identity password is required",
-  );
+  if (!process.env.ALISS_DEMO_PASSWORD)
+    throw new Error("Local synthetic identity password is required");
 });
 
 async function createSyntheticCase(page: Page) {
@@ -94,4 +92,69 @@ test("a real server 401 clears the expired-session form without navigation", asy
   await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await expectNoStoredState(page);
+});
+
+test("history restoration revalidates after another tab signs out", async ({
+  page,
+  context,
+}, testInfo) => {
+  let persistedRestoration = false;
+  await page.exposeBinding(
+    "recordHistoryRestoration",
+    (_source, persisted: boolean) => {
+      persistedRestoration ||= persisted;
+    },
+  );
+  await page.addInitScript(() => {
+    window.addEventListener("pageshow", (event) => {
+      const recorder = (
+        window as unknown as {
+          recordHistoryRestoration: (persisted: boolean) => Promise<void>;
+        }
+      ).recordHistoryRestoration;
+      void recorder(event.persisted);
+    });
+  });
+  await login(page, "clinic-user-a", "/create");
+  await createSyntheticCase(page);
+  // Full document navigation permits an actual engine BFCache restoration;
+  // no synthetic PageTransitionEvent is used as evidence of cache support.
+  await page.goto("/signed-out");
+  const other = await context.newPage();
+  await other.goto(`${portalOrigin}/create`);
+  await logout(other);
+  await page.goBack();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Keycloak" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  testInfo.annotations.push({
+    type: "actual-bfcache-restoration",
+    description: String(persistedRestoration),
+  });
+  console.log(
+    `history evidence: restored-persisted=${persistedRestoration} prior-user-content-cleared=true`,
+  );
+  await other.close();
+});
+
+test("visible tab discards previous identity when another tab switches account", async ({
+  page,
+  context,
+}) => {
+  await login(page, "clinic-user-a", "/create");
+  await createSyntheticCase(page);
+  const other = await context.newPage();
+  await other.goto(`${portalOrigin}/create`);
+  await logout(other);
+  await login(other, "administrator-a", "/no-workflow");
+  await page.bringToFront();
+  await expect(
+    page.getByRole("heading", { name: "No case workflow" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expectNoStoredState(page);
+  await other.close();
 });

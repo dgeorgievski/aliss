@@ -5,7 +5,10 @@ import {
   type Request,
 } from "@playwright/test";
 
-export const portalOrigin = "http://127.0.0.1:8080";
+export const portalOrigin =
+  process.env.ALISS_PORTAL_ORIGIN ?? "http://127.0.0.1:8080";
+if (!["http://127.0.0.1:8080", "http://127.0.0.1:5173"].includes(portalOrigin))
+  throw new Error("Unsupported local portal origin");
 export const identityOrigin = "http://localhost:8080";
 
 export type CookieTraffic = {
@@ -13,6 +16,7 @@ export type CookieTraffic = {
   portal: string[];
   callbacks: string[];
   privacyChecks: Promise<boolean>[];
+  callbackJarChecks: Promise<boolean>[];
 };
 
 export function observeCookieTraffic(page: Page): CookieTraffic {
@@ -21,9 +25,26 @@ export function observeCookieTraffic(page: Page): CookieTraffic {
     portal: [],
     callbacks: [],
     privacyChecks: [],
+    callbackJarChecks: [],
   };
   page.on("request", (request: Request) => {
     const url = new URL(request.url());
+    if (url.hostname === "127.0.0.1" && url.pathname === "/signin-oidc") {
+      traffic.callbackJarChecks.push(
+        page
+          .context()
+          .cookies(request.url())
+          .then(
+            (cookies) =>
+              cookies.some((cookie) =>
+                /^aliss\.oidc\.corr\./.test(cookie.name),
+              ) &&
+              cookies.some((cookie) =>
+                /^aliss\.oidc\.nonce\./.test(cookie.name),
+              ),
+          ),
+      );
+    }
     traffic.privacyChecks.push(
       request.allHeaders().then((headers) => {
         const cookie = headers["cookie"] ?? "";
@@ -43,6 +64,22 @@ export function observeCookieTraffic(page: Page): CookieTraffic {
 }
 
 export async function login(page: Page, username: string, landingPath: string) {
+  let phase = "bootstrap";
+  try {
+    await loginInternal(page, username, landingPath, (next) => {
+      phase = next;
+    });
+  } catch {
+    throw new Error(`Interactive synthetic login failed phase=${phase}`);
+  }
+}
+
+async function loginInternal(
+  page: Page,
+  username: string,
+  landingPath: string,
+  setPhase: (phase: string) => void,
+) {
   const password = process.env.ALISS_DEMO_PASSWORD;
   if (!password) throw new Error("ALISS_DEMO_PASSWORD is required");
 
@@ -56,14 +93,10 @@ export async function login(page: Page, username: string, landingPath: string) {
   const loginRequest = page.waitForRequest((request) =>
     request.url().endsWith("/auth/login"),
   );
-  const loginResponse = page.waitForResponse((response) =>
-    response.url().endsWith("/auth/login"),
-  );
+  setPhase("login-post-and-idp-redirect");
   await signIn.click();
-  expect((await loginResponse).headers()["referrer-policy"]).toBe(
-    "no-referrer",
-  );
   const submitted = await loginRequest;
+  await assertRedirectMetadata(page, submitted);
   expect(
     new URLSearchParams(submitted.postData() ?? "").has(
       "__RequestVerificationToken",
@@ -73,8 +106,23 @@ export async function login(page: Page, username: string, landingPath: string) {
   await expect
     .poll(() => new URL(page.url()).origin === identityOrigin)
     .toBe(true);
+  setPhase("authorization-parameters");
+  const authorization = new URL(page.url());
+  expect(authorization.searchParams.get("prompt") === "login").toBe(true);
+  expect(
+    authorization.searchParams.get("code_challenge_method") === "S256",
+  ).toBe(true);
+  expect(
+    /^[A-Za-z0-9_-]{43}$/.test(authorization.searchParams.get("state") ?? ""),
+  ).toBe(true);
+  expect(
+    authorization.searchParams.get("redirect_uri") ===
+      `${portalOrigin}/signin-oidc`,
+  ).toBe(true);
+  setPhase("interactive-credentials");
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(password);
+  setPhase("callback-and-landing");
   await page.locator("#kc-login").click();
   await expect
     .poll(() => page.url() === `${portalOrigin}${landingPath}`)
@@ -85,12 +133,10 @@ export async function logout(page: Page) {
   const submitted = page.waitForRequest((request) =>
     request.url().endsWith("/auth/logout"),
   );
-  const redirected = page.waitForResponse((response) =>
-    response.url().endsWith("/auth/logout"),
-  );
   await page.getByRole("button", { name: "Sign out" }).click();
-  expect((await submitted).headers()["origin"]).toBe(portalOrigin);
-  expect((await redirected).headers()["referrer-policy"]).toBe("no-referrer");
+  const request = await submitted;
+  expect(request.headers()["origin"]).toBe(portalOrigin);
+  await assertRedirectMetadata(page, request);
   if (new URL(page.url()).hostname === "localhost") {
     const confirm = page.getByRole("button", { name: /sign out|logout|yes/i });
     if (await confirm.isVisible()) await confirm.click();
@@ -107,12 +153,27 @@ export async function assertCookieBoundaries(
 ) {
   expect((await Promise.all(traffic.privacyChecks)).every(Boolean)).toBe(true);
   expect(traffic.callbacks.length).toBeGreaterThan(0);
-  expect(
-    traffic.callbacks.some((value) => /aliss\.oidc\.corr\./i.test(value)),
-  ).toBe(true);
-  expect(
-    traffic.callbacks.some((value) => /aliss\.oidc\.nonce\./i.test(value)),
-  ).toBe(true);
+  if (traffic.callbacks.some((value) => value.length > 0)) {
+    expect(
+      traffic.callbacks.some((value) => /aliss\.oidc\.corr\./i.test(value)),
+    ).toBe(true);
+    expect(
+      traffic.callbacks.some((value) => /aliss\.oidc\.nonce\./i.test(value)),
+    ).toBe(true);
+  } else {
+    // WebKit omits Cookie from callback request metadata. Assert the exact
+    // callback cookie jar plus a successful server-validated login instead;
+    // do not label this fallback a network-header observation.
+    expect(context.browser()?.browserType().name()).toBe("webkit");
+    expect((await Promise.all(traffic.callbackJarChecks)).every(Boolean)).toBe(
+      true,
+    );
+    const session = await context.request.get(`${portalOrigin}/auth/session`);
+    expect((await session.json()).authenticated === true).toBe(true);
+    console.log(
+      `cookie evidence: callback-header-unavailable=${traffic.callbacks.length} callback-jar-present=true server-validated-session=true`,
+    );
+  }
   expect(
     traffic.identity.every(
       (value) => !/aliss\.portal|aliss\.oidc/i.test(value),
@@ -127,7 +188,7 @@ export async function assertCookieBoundaries(
     ),
   ).toBe(true);
 
-  const cookies = await context.cookies(portalOrigin, identityOrigin);
+  const cookies = await context.cookies([portalOrigin, identityOrigin]);
   expect(
     cookies
       .filter((cookie) => cookie.name.startsWith("aliss."))
@@ -145,4 +206,19 @@ export async function assertCookieBoundaries(
   expect(
     cookies.some((cookie) => /aliss\.oidc\.(corr|nonce)\./i.test(cookie.name)),
   ).toBe(false);
+}
+
+async function assertRedirectMetadata(page: Page, request: Request) {
+  const response = await request.response();
+  if (response)
+    expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+  else {
+    // Playwright WebKit omits intermediate cross-origin redirect responses.
+    // The smoke suite probes these exact server responses through a separate
+    // HTTP jar; actual browser traffic still verifies no-referrer behavior.
+    expect(page.context().browser()?.browserType().name()).toBe("webkit");
+    console.log(
+      "redirect evidence: intermediate-header-unavailable=true separate-http-policy-probe=required",
+    );
+  }
 }

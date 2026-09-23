@@ -12,15 +12,18 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
   page,
   context,
 }, testInfo) => {
-  test.skip(
-    !process.env.ALISS_DEMO_PASSWORD,
-    "local synthetic identity password is required",
-  );
+  if (!process.env.ALISS_DEMO_PASSWORD)
+    throw new Error("Local synthetic identity password is required");
   const traffic = observeCookieTraffic(page);
   const suffix = `${Date.now()}${testInfo.workerIndex}`;
   const studyUid = `2.25.13.${suffix}`;
 
   await login(page, "clinic-user-a", "/create");
+  await page.getByLabel("Synthetic Study UID").fill("invalid-synthetic-uid");
+  await page.getByRole("button", { name: "Create case" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Enter a valid numeric dot-separated synthetic Study UID.",
+  );
   await page.getByLabel("Synthetic Study UID").fill(studyUid);
   await page.getByRole("button", { name: "Create case" }).click();
   const created = page.getByRole("status").filter({ hasText: "Case created" });
@@ -29,6 +32,10 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
   const caseId = createdText?.match(/[0-9a-f]{8}-[0-9a-f-]{27,}/i)?.[0];
   expect(caseId).toBeTruthy();
   await assertCookieBoundaries(context, traffic);
+  await page.getByRole("button", { name: "Create case" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "A case already uses that synthetic Study UID.",
+  );
   await logout(page);
 
   await login(page, "dispatcher-a", "/dispatch");
@@ -39,6 +46,24 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
     .selectOption({ label: "Synthetic Radiologist A1" });
   await caseRow.getByRole("button", { name: "Assign" }).click();
   await expect(page.getByRole("status")).toHaveText("Case assigned.");
+  const staleAssignment = await page.evaluate(async (id) => {
+    const session = await fetch("/auth/session").then((response) =>
+      response.json(),
+    );
+    const response = await fetch(`/bff/cases/${id}/assignment`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-TOKEN": session.antiforgeryToken,
+        "If-Match": '"1"',
+      },
+      body: JSON.stringify({
+        radiologistSubjectId: "10000000-0000-0000-0000-000000000001",
+      }),
+    });
+    return response.status;
+  }, caseId!);
+  expect(staleAssignment).toBe(409);
   await logout(page);
 
   await login(page, "administrator-a", "/no-workflow");
