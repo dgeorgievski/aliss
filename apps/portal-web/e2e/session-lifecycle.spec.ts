@@ -38,7 +38,7 @@ test("refresh, logout history, and identity switch discard prior workflow state"
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await createSyntheticCase(page);
   await logout(page);
-  await page.goBack();
+  await page.goBack({ waitUntil: "commit" });
   await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await login(page, "administrator-a", "/no-workflow");
@@ -122,7 +122,7 @@ test("history restoration revalidates after another tab signs out", async ({
   const other = await context.newPage();
   await other.goto(`${portalOrigin}/create`);
   await logout(other);
-  await page.goBack();
+  await page.goBack({ waitUntil: "commit" });
   await expect(
     page.getByRole("button", { name: "Sign in with Keycloak" }),
   ).toBeVisible();

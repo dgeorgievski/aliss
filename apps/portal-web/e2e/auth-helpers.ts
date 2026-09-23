@@ -137,10 +137,20 @@ export async function logout(page: Page) {
   const request = await submitted;
   expect(request.headers()["origin"]).toBe(portalOrigin);
   await assertRedirectMetadata(page, request);
-  if (new URL(page.url()).hostname === "localhost") {
-    const confirm = page.getByRole("button", { name: /sign out|logout|yes/i });
-    if (await confirm.isVisible()) await confirm.click();
-  }
+  const confirm = page.getByRole("button", { name: /sign out|logout|yes/i });
+  await expect
+    .poll(
+      async () =>
+        page.url() === `${portalOrigin}/signed-out` ||
+        (new URL(page.url()).hostname === "localhost" &&
+          (await confirm.isVisible())),
+    )
+    .toBe(true);
+  if (
+    new URL(page.url()).hostname === "localhost" &&
+    (await confirm.isVisible())
+  )
+    await confirm.click();
   await expect
     .poll(() => page.url() === `${portalOrigin}/signed-out`)
     .toBe(true);
@@ -221,4 +231,28 @@ async function assertRedirectMetadata(page: Page, request: Request) {
       "redirect evidence: intermediate-header-unavailable=true separate-http-policy-probe=required",
     );
   }
+}
+
+export async function revealCase(
+  page: Page,
+  caseId: string,
+  kind: "dispatch" | "assigned",
+) {
+  const target =
+    kind === "dispatch"
+      ? page.getByRole("listitem").filter({ hasText: caseId })
+      : page.getByRole("link", { name: `Case ${caseId}` });
+  for (let index = 0; index < 20; index++) {
+    if (await target.isVisible()) return target;
+    const more = page.getByRole("button", { name: "Load more cases" });
+    await expect
+      .poll(async () => (await target.isVisible()) || (await more.isVisible()))
+      .toBe(true);
+    if (await target.isVisible()) return target;
+    await expect(more).toBeEnabled();
+    await more.click();
+  }
+  throw new Error(
+    "Synthetic case was not found within the bounded worklist pages",
+  );
 }

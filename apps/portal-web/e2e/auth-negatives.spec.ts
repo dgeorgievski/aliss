@@ -59,47 +59,69 @@ for (const control of ["correlation", "nonce", "code", "pkce"] as const) {
     page,
     context,
   }) => {
-    let tampered = false;
-    // Chromium/Firefox route only the first request of a redirect chain.
-    // Intercept the actual response that starts the redirect, preserving its
-    // status/body/headers except the one deliberately invalidated control.
-    await page.route("**/*", async (route) => {
-      const incoming = route.request();
-      const url = new URL(incoming.url());
-      const start = control === "pkce" && url.pathname === "/auth/login";
-      const finish =
-        control !== "pkce" &&
-        url.pathname.includes("/login-actions/authenticate");
-      if (incoming.method() !== "POST" || !(start || finish)) {
+    const password = process.env.ALISS_DEMO_PASSWORD;
+    if (!password)
+      throw new Error("Local synthetic identity password is required");
+    const bootstrap = await context.request.get(`${portalOrigin}/auth/session`);
+    const challenge = await context.request.post(`${portalOrigin}/auth/login`, {
+      headers: { Origin: portalOrigin },
+      form: {
+        __RequestVerificationToken: (await bootstrap.json()).antiforgeryToken,
+        returnUrl: "/",
+      },
+      maxRedirects: 0,
+    });
+    expect(challenge.status()).toBe(302);
+    const authorization = new URL(challenge.headers().location);
+    expect(
+      authorization.searchParams.get("code_challenge_method") === "S256",
+    ).toBe(true);
+    if (control === "pkce")
+      authorization.searchParams.set("code_challenge", "A".repeat(43));
+    let callback = "";
+    // Capture the IdP's genuine redirect without following it. Routing a
+    // redirected request itself is not supported consistently across engines.
+    // The actual callback is then submitted with the browser's cookie jar via
+    // Playwright HTTP so precisely one protocol control can be invalidated.
+    await page.route("**/login-actions/authenticate**", async (route) => {
+      if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
       const response = await route.fetch({ maxRedirects: 0 });
-      const headers = response.headers();
-      if (response.status() !== 302 || !headers.location) {
-        await route.fulfill({ response });
-        return;
-      }
-      const redirect = new URL(headers.location, incoming.url());
-      if (control === "pkce")
-        redirect.searchParams.set("code_challenge", "A".repeat(43));
-      else if (control === "code")
-        redirect.searchParams.set("code", "invalid-synthetic-code");
-      else
-        await context.clearCookies({
-          name:
-            control === "nonce"
-              ? /^aliss\.oidc\.nonce\./
-              : /^aliss\.oidc\.corr\./,
-        });
-      tampered = true;
+      if (response.status() === 302)
+        callback = response.headers().location ?? "";
       await route.fulfill({
-        response,
-        headers: { ...headers, location: redirect.toString() },
+        status: 200,
+        contentType: "text/plain",
+        body: "Synthetic callback captured",
       });
     });
-    await login(page, "clinic-user-a", "/error");
-    expect(tampered).toBe(true);
+    await page.goto(authorization.toString());
+    await page.locator("#username").fill("clinic-user-a");
+    await page.locator("#password").fill(password);
+    await page.locator("#kc-login").click();
+    expect(callback.length > 0).toBe(true);
+    const target = new URL(callback);
+    expect(
+      target.origin === portalOrigin && target.pathname === "/signin-oidc",
+    ).toBe(true);
+    if (control === "code")
+      target.searchParams.set("code", "invalid-synthetic-code");
+    if (control === "correlation" || control === "nonce")
+      await context.clearCookies({
+        name:
+          control === "nonce"
+            ? /^aliss\.oidc\.nonce\./
+            : /^aliss\.oidc\.corr\./,
+      });
+    const response = await context.request.get(target.toString(), {
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(302);
+    expect(
+      new URL(response.headers().location, portalOrigin).pathname === "/error",
+    ).toBe(true);
     const session = await context.request.get(`${portalOrigin}/auth/session`);
     expect((await session.json()).authenticated === false).toBe(true);
     expect(

@@ -4,6 +4,7 @@ import {
   login,
   logout,
   observeCookieTraffic,
+  revealCase,
 } from "./auth-helpers";
 
 test("authenticated workflow preserves role, tenant, and cookie boundaries", async ({
@@ -37,7 +38,7 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
   await logout(page);
 
   await login(page, "dispatcher-a", "/dispatch");
-  const caseRow = page.getByRole("listitem").filter({ hasText: caseId! });
+  const caseRow = await revealCase(page, caseId!, "dispatch");
   await expect(caseRow).toBeVisible();
   await caseRow
     .getByLabel("Eligible radiologist")
@@ -93,7 +94,7 @@ test("authenticated workflow preserves role, tenant, and cookie boundaries", asy
   await logout(page);
 
   await login(page, "radiologist-a-1", "/assigned");
-  await page.getByRole("link", { name: `Case ${caseId}` }).click();
+  await (await revealCase(page, caseId!, "assigned")).click();
   await expect(
     page.getByRole("heading", { name: "Case detail" }),
   ).toBeVisible();
