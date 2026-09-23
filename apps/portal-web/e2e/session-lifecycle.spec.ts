@@ -29,18 +29,57 @@ async function expectNoStoredState(page: Page) {
 
 test("refresh and logout history discard prior workflow state", async ({
   page,
+  browserName,
 }) => {
   let backStarted = false;
-  let restored!: () => void;
-  const restoration = new Promise<void>((resolve) => {
+  let navigatedAfterBack = false;
+  let completedLogoutCallback = "";
+  let restored!: (
+    evidence: "document-event" | "replayed-logout-rejected",
+  ) => void;
+  const restoration = new Promise<
+    "document-event" | "replayed-logout-rejected"
+  >((resolve) => {
     restored = resolve;
+  });
+  page.on("request", (request) => {
+    if (
+      backStarted &&
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame()
+    )
+      navigatedAfterBack = true;
+  });
+  page.on("response", async (response) => {
+    const request = response.request();
+    if (
+      !request.isNavigationRequest() ||
+      request.frame() !== page.mainFrame() ||
+      new URL(response.url()).pathname !== "/signout-callback-oidc"
+    )
+      return;
+    const location = (await response.allHeaders())["location"];
+    if (
+      !backStarted &&
+      response.status() === 302 &&
+      location === `${portalOrigin}/signed-out`
+    )
+      completedLogoutCallback = response.url();
+    else if (
+      backStarted &&
+      completedLogoutCallback !== "" &&
+      response.url() === completedLogoutCallback &&
+      response.status() === 302 &&
+      location === `${portalOrigin}/error`
+    )
+      restored("replayed-logout-rejected");
   });
   await page.exposeBinding(
     "recordNativeHistoryEvent",
     (_source, kind: string) => {
       if (backStarted && ["pageshow", "popstate"].includes(kind)) {
         console.log(`history diagnostic: native-event=${kind}`);
-        restored();
+        restored("document-event");
       }
     },
   );
@@ -68,9 +107,26 @@ test("refresh and logout history discard prior workflow state", async ({
   );
   backStarted = true;
   await page.evaluate(() => history.back());
-  await restoration;
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
-  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  const historyEvidence = await restoration;
+  if (historyEvidence === "replayed-logout-rejected") {
+    // WebKit traverses the real IdP/logout callback entry but may leave the
+    // signed-out document displayed instead of committing the rejected chain.
+    // Require the SAME consumed callback's generic rejection, not a timeout
+    // or an incidental request. Separate tests require genuine page restoration.
+    expect(browserName).toBe("webkit");
+    expect(navigatedAfterBack).toBe(true);
+    console.log(
+      "history evidence: back-navigation=true consumed-logout-rejected=true",
+    );
+  }
+  const session = await page
+    .context()
+    .request.get(`${portalOrigin}/auth/session`);
+  expect((await session.json()).authenticated).toBe(false);
+  // Inspect the actual displayed document: WebKit's locator assertion protocol
+  // can wait for a pending history navigation that never commits after replay.
+  expect(await page.getByLabel("Synthetic Study UID").count()).toBe(0);
+  expect(await page.getByText(/Case created\./).count()).toBe(0);
 });
 
 test("same-tab identity switch discards prior workflow state", async ({

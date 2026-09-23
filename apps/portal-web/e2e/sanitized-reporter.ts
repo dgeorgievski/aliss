@@ -51,6 +51,8 @@ export default class SanitizedReporter implements Reporter {
         value,
       ) ||
       /^redirect diagnostic: unexpected-status=\d{3}$/.test(value) ||
+      value ===
+        "history evidence: back-navigation=true consumed-logout-rejected=true" ||
       /^history diagnostic: entries=\d+$/.test(value) ||
       /^history diagnostic: native-event=(pageshow|popstate)$/.test(value) ||
       /^privacy evidence: failing-canary-category=(password|username|wrong_password|code|state|nonce|code_challenge|cookie|study)$/.test(
