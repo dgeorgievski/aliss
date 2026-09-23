@@ -127,6 +127,11 @@ in force.
 
 ## Coordinator board ownership
 
+Use `docs/templates/coordinator-checkpoint.md` for coordinator reports. Use its
+compact form for routine confirmed handoffs and full form for pause/resume,
+material decisions, or workflow completion. Link specialist evidence rather
+than duplicating it; distinguish scoped results from overall acceptance.
+
 The coordinating agent owns GitHub Project status updates after each task role
 finishes. Use the session's authenticated `gh` CLI to perform the update, not
 merely recommend a column to the human. Routine workflow-conforming board updates
