@@ -43,4 +43,17 @@ test("actual history cache restoration revalidates the authenticated form", asyn
   console.log(
     `history evidence: restored-persisted=${persisted} prior-user-content-cleared=true`,
   );
+  const reason = await page.evaluate(() => {
+    const entry = performance.getEntriesByType(
+      "navigation",
+    )[0] as PerformanceNavigationTiming & { notRestoredReasons?: unknown };
+    const serialized = JSON.stringify(entry?.notRestoredReasons ?? null);
+    return {
+      available: entry?.notRestoredReasons != null,
+      noStore: /cache-control-no-store/.test(serialized),
+    };
+  });
+  console.log(
+    `history evidence: no-store-exclusion=${reason.noStore} reason-metadata-available=${reason.available}`,
+  );
 });

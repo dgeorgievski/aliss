@@ -258,10 +258,15 @@ export async function revealCase(
     if (await target.isVisible()) return target;
     const more = page.getByRole("button", { name: "Load more cases" });
     await expect
-      .poll(async () => (await target.isVisible()) || (await more.isVisible()))
+      .poll(
+        async () =>
+          (await target.isVisible()) ||
+          (await more.evaluateAll((buttons) =>
+            buttons.some((button) => !(button as HTMLButtonElement).disabled),
+          )),
+      )
       .toBe(true);
     if (await target.isVisible()) return target;
-    await expect(more).toBeEnabled();
     await more.click();
   }
   throw new Error(

@@ -133,10 +133,8 @@ for (const control of ["correlation", "nonce", "code", "pkce"] as const) {
 }
 
 test("logout callback rejects missing unknown and login-kind state", async ({
-  page,
   context,
 }) => {
-  await page.goto("/");
   const session = await context.request.get(`${portalOrigin}/auth/session`);
   const challenge = await context.request.post(`${portalOrigin}/auth/login`, {
     headers: { Origin: portalOrigin },

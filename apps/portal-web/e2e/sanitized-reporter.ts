@@ -50,6 +50,9 @@ export default class SanitizedReporter implements Reporter {
       /^history evidence: restored-persisted=(true|false) prior-user-content-cleared=true$/.test(
         value,
       ) ||
+      /^history evidence: no-store-exclusion=(true|false) reason-metadata-available=(true|false)$/.test(
+        value,
+      ) ||
       /^infra (?:phase: (?:login|bootstrap|logout-post|unavailable-upstream|local-revocation|interactive-relogin)-(?:start|complete)|hook: (?:restart-api|stop-idp|start-idp) (?:start|complete))$/.test(
         value,
       ) ||

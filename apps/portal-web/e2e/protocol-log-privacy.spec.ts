@@ -1,0 +1,54 @@
+import { execFileSync } from "node:child_process";
+import { expect, test } from "@playwright/test";
+import { login } from "./auth-helpers";
+
+test("successful protocol and synthetic values are absent from nonempty logs", async ({
+  page,
+  context,
+}) => {
+  const scanner = process.env.ALISS_PROTOCOL_LOG_SCANNER;
+  const password = process.env.ALISS_DEMO_PASSWORD;
+  if (!scanner || !password)
+    throw new Error(
+      "Local privacy scanner and synthetic identity configuration are required",
+    );
+  const canaries = new Set<string>([password]);
+  const snapshots: Promise<void>[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    for (const key of ["code", "state", "nonce", "code_challenge"]) {
+      const value = url.searchParams.get(key);
+      if (value && value.length >= 20) canaries.add(value);
+    }
+    snapshots.push(
+      context.cookies().then((cookies) => {
+        for (const cookie of cookies)
+          if (cookie.name.startsWith("aliss.") && cookie.value.length >= 20)
+            canaries.add(cookie.value);
+      }),
+    );
+  });
+  await login(page, "clinic-user-a", "/create");
+  const uid = `2.25.13.${Date.now()}.${Math.floor(Math.random() * 1_000_000)}`;
+  canaries.add(uid);
+  await page.getByLabel("Synthetic Study UID").fill(uid);
+  await page.getByRole("button", { name: "Create case", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Case created." }),
+  ).toBeVisible();
+  await Promise.all(snapshots);
+  expect(canaries.size >= 7).toBe(true);
+  // Exact values travel only through stdin and process memory. Never use argv,
+  // temporary canary files, assertion dumps, or retained authenticated artifacts.
+  try {
+    execFileSync(scanner, [], {
+      input: JSON.stringify([...canaries]),
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 60_000,
+    });
+  } catch {
+    throw new Error(
+      "Successful-protocol exact-canary scan failed (sensitive diagnostics suppressed)",
+    );
+  }
+});
