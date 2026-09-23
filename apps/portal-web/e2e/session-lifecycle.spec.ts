@@ -27,7 +27,7 @@ async function expectNoStoredState(page: Page) {
   expect(Object.values(empty).every(Boolean)).toBe(true);
 }
 
-test("refresh, logout history, and identity switch discard prior workflow state", async ({
+test("refresh and logout history discard prior workflow state", async ({
   page,
 }) => {
   await login(page, "clinic-user-a", "/create");
@@ -41,6 +41,14 @@ test("refresh, logout history, and identity switch discard prior workflow state"
   await page.goBack({ waitUntil: "commit" });
   await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
+});
+
+test("same-tab identity switch discards prior workflow state", async ({
+  page,
+}) => {
+  await login(page, "clinic-user-a", "/create");
+  await createSyntheticCase(page);
+  await logout(page);
   await login(page, "administrator-a", "/no-workflow");
   await expect(
     page.getByRole("heading", { name: "No case workflow" }),

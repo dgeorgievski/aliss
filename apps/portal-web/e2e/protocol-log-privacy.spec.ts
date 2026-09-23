@@ -13,24 +13,32 @@ test("successful protocol and synthetic values are absent from nonempty logs", a
       "Local privacy scanner and synthetic identity configuration are required",
     );
   const canaries = new Set<string>([password]);
+  const groups = new Map<string, Set<string>>([
+    ["password", new Set([password])],
+  ]);
+  const capture = (kind: string, value: string) => {
+    canaries.add(value);
+    if (!groups.has(kind)) groups.set(kind, new Set());
+    groups.get(kind)!.add(value);
+  };
   const snapshots: Promise<void>[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
     for (const key of ["code", "state", "nonce", "code_challenge"]) {
       const value = url.searchParams.get(key);
-      if (value && value.length >= 20) canaries.add(value);
+      if (value && value.length >= 20) capture(key, value);
     }
     snapshots.push(
       context.cookies().then((cookies) => {
         for (const cookie of cookies)
           if (cookie.name.startsWith("aliss.") && cookie.value.length >= 20)
-            canaries.add(cookie.value);
+            capture("cookie", cookie.value);
       }),
     );
   });
   await login(page, "clinic-user-a", "/create");
   const uid = `2.25.13.${Date.now()}.${Math.floor(Math.random() * 1_000_000)}`;
-  canaries.add(uid);
+  capture("study", uid);
   await page.getByLabel("Synthetic Study UID").fill(uid);
   await page.getByRole("button", { name: "Create case", exact: true }).click();
   await expect(
@@ -46,7 +54,32 @@ test("successful protocol and synthetic values are absent from nonempty logs", a
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 60_000,
     });
-  } catch {
+  } catch (error) {
+    const output =
+      typeof error === "object" &&
+      error !== null &&
+      "stdout" in error &&
+      Buffer.isBuffer(error.stdout)
+        ? error.stdout.toString()
+        : "";
+    const source = output.match(
+      /^browser-protocol-log-check-failed source=(service|test)$/m,
+    )?.[1];
+    console.log(
+      `privacy evidence: scan-failure-source=${source ?? "scanner-execution-or-input"}`,
+    );
+    if (source)
+      for (const [category, values] of groups) {
+        try {
+          execFileSync(scanner, [], {
+            input: JSON.stringify([...values]),
+            stdio: ["pipe", "pipe", "pipe"],
+            timeout: 30_000,
+          });
+        } catch {
+          console.log(`privacy evidence: failing-canary-category=${category}`);
+        }
+      }
     throw new Error(
       "Successful-protocol exact-canary scan failed (sensitive diagnostics suppressed)",
     );
