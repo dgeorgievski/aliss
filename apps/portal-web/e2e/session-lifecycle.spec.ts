@@ -50,7 +50,7 @@ test("refresh, logout history, and identity switch discard prior workflow state"
   await logout(page);
 });
 
-test("another tab revalidates after logout when made visible", async ({
+test("another open tab revalidates after logout", async ({
   page,
   context,
 }) => {
@@ -60,6 +60,8 @@ test("another tab revalidates after logout when made visible", async ({
   await createSyntheticCase(other);
   await page.bringToFront();
   await logout(page);
+  // Headless engines may keep both pages visible; this proves open-tab
+  // invalidation, not an observed OS visibility transition.
   await other.bringToFront();
   await expect(
     other.getByRole("button", { name: "Sign in with Keycloak" }),
@@ -138,7 +140,7 @@ test("history restoration revalidates after another tab signs out", async ({
   await other.close();
 });
 
-test("visible tab discards previous identity when another tab switches account", async ({
+test("open tab discards previous identity when another tab switches account", async ({
   page,
   context,
 }) => {
