@@ -10,6 +10,21 @@ test("interactive login establishes normalized cookie session", async ({
   page,
   context,
 }) => {
+  let portalPageErrors = 0;
+  page.on("pageerror", () => {
+    if (new URL(page.url()).origin === portalOrigin) portalPageErrors++;
+  });
+  await page.addInitScript(() => {
+    (
+      window as unknown as { scriptPolicyViolation: boolean }
+    ).scriptPolicyViolation = false;
+    window.addEventListener("securitypolicyviolation", (event) => {
+      if (event.effectiveDirective.startsWith("script-src"))
+        (
+          window as unknown as { scriptPolicyViolation: boolean }
+        ).scriptPolicyViolation = true;
+    });
+  });
   const jar = await request.newContext();
   try {
     for (const action of ["login", "logout"]) {
@@ -61,4 +76,12 @@ test("interactive login establishes normalized cookie session", async ({
   expect(session.authenticated).toBe(true);
   expect(session.role).toBe("clinic-user");
   await assertCookieBoundaries(context, traffic);
+  expect(portalPageErrors).toBe(0);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { scriptPolicyViolation: boolean })
+          .scriptPolicyViolation,
+    ),
+  ).toBe(false);
 });

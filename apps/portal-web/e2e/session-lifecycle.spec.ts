@@ -30,6 +30,31 @@ async function expectNoStoredState(page: Page) {
 test("refresh and logout history discard prior workflow state", async ({
   page,
 }) => {
+  let backStarted = false;
+  let restored!: () => void;
+  const restoration = new Promise<void>((resolve) => {
+    restored = resolve;
+  });
+  await page.exposeBinding(
+    "recordNativeHistoryEvent",
+    (_source, kind: string) => {
+      if (backStarted && ["pageshow", "popstate"].includes(kind)) {
+        console.log(`history diagnostic: native-event=${kind}`);
+        restored();
+      }
+    },
+  );
+  await page.addInitScript(() => {
+    for (const kind of ["pageshow", "popstate"])
+      window.addEventListener(kind, (event) => {
+        if (event.isTrusted)
+          void (
+            window as unknown as {
+              recordNativeHistoryEvent: (kind: string) => Promise<void>;
+            }
+          ).recordNativeHistoryEvent(kind);
+      });
+  });
   await login(page, "clinic-user-a", "/create");
   await createSyntheticCase(page);
   await expectNoStoredState(page);
@@ -38,7 +63,12 @@ test("refresh and logout history discard prior workflow state", async ({
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await createSyntheticCase(page);
   await logout(page);
-  await page.goBack({ waitUntil: "commit" });
+  console.log(
+    `history diagnostic: entries=${await page.evaluate(() => history.length)}`,
+  );
+  backStarted = true;
+  await page.evaluate(() => history.back());
+  await restoration;
   await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
 });
