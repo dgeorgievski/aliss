@@ -14,7 +14,7 @@ if [ "$1" != stop-idp ]; then
     endpoint=http://localhost:8080/realms/aliss/.well-known/openid-configuration
   fi
   attempts=0
-  until curl --noproxy '*' -fsS -o /dev/null "$endpoint" 2>/dev/null; do
+  until curl --noproxy '*' --connect-timeout 1 --max-time 2 -fsS -o /dev/null "$endpoint" 2>/dev/null; do
     attempts=$((attempts + 1))
     [ "$attempts" -lt 60 ] || { echo lifecycle-readiness-failed >&2; exit 1; }
     sleep 1
