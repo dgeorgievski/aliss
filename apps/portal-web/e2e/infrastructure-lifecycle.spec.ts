@@ -35,13 +35,21 @@ test("unavailable IdP logout revokes locally and next login requires interaction
   expect(survivingIdpSession).toBe(true);
   hook("stop-idp");
   try {
-    const submitted = page.waitForRequest(
-      (item) => new URL(item.url()).pathname === "/auth/logout",
-    );
-    await page.getByRole("button", { name: "Sign out" }).click();
-    const response = await (await submitted).response();
-    if (response) expect(response.status()).toBe(302);
-    else expect(context.browser()?.browserType().name()).toBe("webkit");
+    const bootstrap = await context.request.get(`${portalOrigin}/auth/session`);
+    const response = await context.request.post(`${portalOrigin}/auth/logout`, {
+      headers: { Origin: portalOrigin },
+      form: {
+        __RequestVerificationToken: (await bootstrap.json()).antiforgeryToken,
+      },
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(302);
+    expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+    const upstream = await context.request.get(response.headers().location, {
+      maxRedirects: 0,
+      timeout: 10_000,
+    });
+    expect([502, 503, 504].includes(upstream.status())).toBe(true);
     const session = await context.request.get(`${portalOrigin}/auth/session`);
     expect((await session.json()).authenticated === false).toBe(true);
   } finally {
