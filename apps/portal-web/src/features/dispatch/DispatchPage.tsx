@@ -12,21 +12,29 @@ import { useAuth } from "../../auth/AuthContext";
 export function DispatchPage() {
   const { session } = useAuth();
   const [cases, setCases] = useState<CaseItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [targets, setTargets] = useState<AssignmentTarget[]>([]);
   const [selection, setSelection] = useState<Record<string, string>>({});
   const [status, setStatus] = useState("Loading awaiting cases…");
-  const load = async () => {
+  const load = async (cursor?: string | null) => {
+    setLoading(true);
     const controller = new AbortController();
     try {
       const [casePage, targetPage] = await Promise.all([
-        getAwaitingCases(controller.signal),
+        getAwaitingCases(controller.signal, cursor),
         getTargets(controller.signal),
       ]);
-      setCases(casePage.items);
+      setCases((previous) =>
+        cursor ? [...previous, ...casePage.items] : casePage.items,
+      );
+      setNextCursor(casePage.nextCursor);
       setTargets(targetPage.items);
       setStatus(casePage.items.length ? "" : "No cases await assignment.");
     } catch {
       setStatus("The dispatch worklist is unavailable.");
+    } finally {
+      setLoading(false);
     }
     return () => controller.abort();
   };
@@ -93,6 +101,15 @@ export function DispatchPage() {
           </li>
         ))}
       </ul>
+      {nextCursor && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void load(nextCursor)}
+        >
+          Load more cases
+        </button>
+      )}
     </section>
   );
 }

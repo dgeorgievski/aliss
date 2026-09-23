@@ -26,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [masked, setMasked] = useState(true);
 
   const generation = useRef(0);
+  const observedIdentity = useRef<string | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
 
   const invalidatePending = useCallback(() => {
     ++generation.current;
@@ -38,6 +40,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const next = await getSession(controller.signal);
       if (current !== generation.current) return;
+      const identity = next.authenticated ? next.sessionEpoch : "anonymous";
+      if (observedIdentity.current !== identity) {
+        observedIdentity.current = identity;
+        // Notification only: no identity, credential, or workflow data crosses tabs.
+        channel.current?.postMessage("session-changed");
+      }
       setSession(next);
     } catch (error) {
       if (current !== generation.current) return;
@@ -57,7 +65,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     const visible = () => {
       if (document.visibilityState === "visible") void refresh();
+      else setMasked(true);
     };
+    const notifications =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel("aliss-session");
+    channel.current = notifications;
+    if (notifications)
+      notifications.onmessage = (event) => {
+        if (event.data === "session-changed") void refresh();
+      };
     const expired = () => {
       setSession(null);
       void refresh();
@@ -67,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", visible);
     return () => {
       invalidatePending();
+      notifications?.close();
+      channel.current = null;
       window.removeEventListener(sessionInvalidatedEvent, expired);
       window.removeEventListener("pageshow", revalidate);
       document.removeEventListener("visibilitychange", visible);

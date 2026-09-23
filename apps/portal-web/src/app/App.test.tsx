@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -93,3 +94,115 @@ test("expired mutation removes the previous user's form and reboots anonymous CS
     screen.queryByLabelText("Synthetic Study UID"),
   ).not.toBeInTheDocument();
 });
+
+test("payload-free cross-tab hint masks and revalidates against the server", async () => {
+  let listener: ((event: { data: string }) => void) | null = null;
+  const sent: string[] = [];
+  let switched = false;
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      set onmessage(value: (event: { data: string }) => void) {
+        listener = value;
+      }
+      postMessage(value: string) {
+        sent.push(value);
+      }
+      close() {
+        listener = null;
+      }
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            authenticated: true,
+            role: switched ? "administrator" : "clinic-user",
+            sessionEpoch: switched
+              ? "new-synthetic-epoch"
+              : "old-synthetic-epoch",
+            antiforgeryToken: "synthetic-token",
+            landingRoute: switched ? "/no-workflow" : "/create",
+          }),
+          { status: 200 },
+        ),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={["/create"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("Synthetic Study UID"), {
+    target: { value: "2.25.13.901" },
+  });
+  switched = true;
+  await act(async () => {
+    listener?.({ data: "session-changed" });
+  });
+  expect(
+    await screen.findByRole("heading", { name: "No case workflow" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByLabelText("Synthetic Study UID"),
+  ).not.toBeInTheDocument();
+  expect(sent).toEqual(["session-changed", "session-changed"]);
+});
+
+test.each([
+  ["dispatcher", "/dispatch", "/bff/cases"],
+  ["radiologist", "/assigned", "/bff/cases/assigned-to-me"],
+])(
+  "%s can load a later cursor page without losing earlier cases",
+  async (role, landingRoute, endpoint) => {
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        requests.push(path);
+        const body =
+          path === "/auth/session"
+            ? {
+                authenticated: true,
+                role,
+                landingRoute,
+                sessionEpoch: "synthetic-page-session",
+                antiforgeryToken: "synthetic-token",
+              }
+            : path.startsWith("/bff/assignment-targets")
+              ? { items: [], nextCursor: null }
+              : path.includes("cursor=")
+                ? {
+                    items: [
+                      { caseId: "later-case", state: "Assigned", version: 2 },
+                    ],
+                    nextCursor: null,
+                  }
+                : {
+                    items: [
+                      { caseId: "first-case", state: "Assigned", version: 2 },
+                    ],
+                    nextCursor: "opaque+cursor",
+                  };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[landingRoute]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load more cases" }),
+    );
+    expect(await screen.findByText(/later-case/)).toBeVisible();
+    expect(screen.getByText(/first-case/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Load more cases" }),
+    ).not.toBeInTheDocument();
+    expect(requests).toContain(`${endpoint}?limit=25&cursor=opaque%2Bcursor`);
+  },
+);

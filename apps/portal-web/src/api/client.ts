@@ -132,12 +132,28 @@ async function request<T>(
   );
 }
 
-export const getAwaitingCases = (signal?: AbortSignal) =>
-  request("/bff/cases?limit=25", pageGuard(isCase), signal);
+const cursorQuery = (cursor?: string | null) =>
+  cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+export const getAwaitingCases = (
+  signal?: AbortSignal,
+  cursor?: string | null,
+) =>
+  request(
+    `/bff/cases?limit=25${cursorQuery(cursor)}`,
+    pageGuard(isCase),
+    signal,
+  );
 export const getTargets = (signal?: AbortSignal) =>
   request("/bff/assignment-targets?limit=25", pageGuard(isTarget), signal);
-export const getAssignedCases = (signal?: AbortSignal) =>
-  request("/bff/cases/assigned-to-me?limit=25", pageGuard(isCase), signal);
+export const getAssignedCases = (
+  signal?: AbortSignal,
+  cursor?: string | null,
+) =>
+  request(
+    `/bff/cases/assigned-to-me?limit=25${cursorQuery(cursor)}`,
+    pageGuard(isCase),
+    signal,
+  );
 export const getCase = (id: string, signal?: AbortSignal) =>
   request(`/bff/cases/${encodeURIComponent(id)}`, isCase, signal);
 
