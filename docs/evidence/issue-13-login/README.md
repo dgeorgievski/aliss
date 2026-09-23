@@ -239,3 +239,86 @@ failure without weakening security headers or assertions, complete the final
 expiry evidence, then persist the complete Developer checkpoint before full
 independent QAS and post-remediation Security verification. Preserve valid
 completed evidence and the historical privacy failure/remediation record.
+
+
+## Authorized resume: native Back evidence correction
+
+The [human amendment](https://github.com/dgeorgievski/aliss/issues/13#issuecomment-5793787759)
+resumed the bounded workflow after the preserved pause, with a hard deadline of
+2026-09-23 12:11:08 UTC. Test correction commit
+`8c1eb819e568fc23337fa64e98c5b10ad573be7c` changes only lifecycle assertions and
+one fixed sanitized reporter marker. Application remains
+`a9e3d3a737035a95a8e5aea44a249610fad1017d`; no security header, timeout, session
+control, backend, frontend, dependency or data change was made during resume.
+
+Two minimal sanitized probes established actual native Back traversal:
+
+```text
+before Back: logout callback 302 -> configured /signed-out
+actual history.back()
+after Back: main-frame IdP request -> SAME completed callback 302 -> configured /error
+new document: false; additional trusted document event: false
+server session authenticated: false; displayed prior form/status counts: 0/0
+```
+
+Only callback URL equality is compared in memory; no URL/query/token value is
+printed or retained. Default WebKit traverses the consumed logout callback and
+its replay is rejected, while the signed-out document remains displayed. The
+specific engine reason for not committing a new document is unproven. The old
+test incorrectly required a new pageshow/popstate for this observed path;
+metadata-removal experiments were inconclusive and did not justify the fix.
+
+The corrected test requires either a trusted document/history event or, only in
+WebKit, an actual main-frame navigation after Back of that exact consumed callback
+with its observed generic rejection. Both paths require a real anonymous server
+session and zero displayed prior form/status elements. Direct locator counts
+inspect the displayed document without Playwright's assertion protocol waiting
+for a pending navigation commit. No timeout is swallowed. Separate genuine
+full-document history restoration and BFCache-attempt tests are unchanged.
+
+Developer results: focused all-three 3/3 PASS; WebKit repeat 3/3 PASS; complete
+workflow/lifecycle 21/21 PASS; security negatives, separate actual history and
+successful/failed-input privacy 30/30 PASS, all zero failures/timeouts/skips.
+An intermediate candidate passed two engines but failed WebKit's auto-waiting
+locator assertion; its failure is retained in `/tmp/aliss13-resume-focused.log`.
+Final logs: `/tmp/aliss13-resume-focused2.log`,
+`/tmp/aliss13-resume-webkit-repeat.log`, `/tmp/aliss13-resume-workflow.log`,
+`/tmp/aliss13-resume-negative-privacy.log`. E2E ESLint, TypeScript and Prettier
+checks all PASS. These are Developer results pending independent QAS judgment
+of the corrected evidence and focused post-remediation Security confirmation.
+
+Unchanged application/configuration makes the previous exact Origin/CSRF,
+state/capacity/restart, bearer/concurrency/audit, portal/backend, topology,
+canonical build and dependency evidence above applicable. The shared history
+assertion needs only a focused Vite regression, not a repeated unaffected matrix.
+The interrupted pre-pause final timer remains interrupted; a new actual 900-second
+run started after resume on the unchanged recorded runtime.
+
+
+The resumed genuine expiry completed **3/3 PASS**: command log created
+2026-09-23T11:13:16Z, completion approximately 11:28:25Z. All engines remained
+authenticated near 900 seconds under 10-second activity, expired within the
+925-second bound, received a real mutation 401 and cleared the prior form. No
+shortened lifetime, clock simulation, cookie deletion or restart substituted.
+`/tmp/aliss13-resumed-expiry.log` records zero failures/timeouts/skips.
+
+Start and end container identities/timestamps matched exactly:
+API `3a24780f89bf647e78032c98d3f465eb7261b14a2b4bb95e323d72ace90f1159`,
+created `2026-09-23T10:38:31.956338411Z`, started `10:38:32.279376428Z`;
+portal `c8a7c018905063cb8b813f2a100b3acc7a9b44baf9a9e7d9416df4952dd577cd`,
+created `2026-09-23T10:38:32.107883833Z`, started `10:38:37.968768624Z`.
+Images and actual container DLL/asset SHA256 readbacks match the provenance above.
+Effective nonsecret configuration: Development; PortalOrigin http://127.0.0.1:8080;
+KeycloakOrigin http://localhost:8080; public issuer http://localhost:8080/realms/aliss;
+internal issuer http://keycloak:8080/realms/aliss; client aliss-portal-bff.
+
+Only after completed timing, the Vite override was selected and this affected
+shared test ran: `ALISS_PORTAL_ORIGIN=http://127.0.0.1:5173 npm run test:e2e
+--prefix apps/portal-web -- e2e/session-lifecycle.spec.ts --grep 'refresh and logout'
+--workers=1` with the existing ignored synthetic credential environment.
+Result **3/3 PASS**, no failures/timeouts/skips,
+`/tmp/aliss13-resume-vite-history.log`. No full unaffected Vite matrix rerun.
+Default restoration recreates the API container with the same image/config;
+it is separate from the unchanged container used during the measured interval.
+
+Restored default API: `3f8e3623b889486c6263196b132aa2c3fc3bbf782c5494115a83a9af5d92f1ff`, created `2026-09-23T11:30:44.602993741Z`, started `11:30:44.774524657Z`; same API image. Portal container/image unchanged.
