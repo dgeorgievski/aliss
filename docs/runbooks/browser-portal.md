@@ -115,3 +115,13 @@ under activity, and do not restart the API or saturate state concurrently.
 `scripts/browser-lifecycle-hook.sh`. These disrupt only the existing local
 synthetic API/IdP services and must run separately. Do not retain raw browser
 protocol dumps, traces, HAR, videos or authenticated screenshots.
+
+Raw Keycloak authentication-event details are suppressed through the specific
+`org.keycloak.events` logger category. Other INFO operational logs remain enabled,
+as do workflow business audits. `scripts/scan-browser-canaries.py` accepts exact
+canaries only through stdin, scans all five nonempty service logs and the nonempty
+sanitized test log selected by `ALISS_TEST_LOG`, and emits no values. Use it with
+`ALISS_PROTOCOL_LOG_SCANNER` and `e2e/protocol-log-privacy.spec.ts` for successful
+protocol and deliberately rejected fake-username checks. Never retain old/new
+passwords or matching log lines in evidence. Historical failures remain failures;
+record container boundaries when verifying a recreated local test service.

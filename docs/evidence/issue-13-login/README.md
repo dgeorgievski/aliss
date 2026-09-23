@@ -86,3 +86,16 @@ by explicit human instruction; WebKit is not native Safari evidence.
 - Local unit authoring caught F# argument syntax and TypeScript formatting/type
   issues; fixes preceded final gates. Source logs contain no secrets or protocol
   values. No HAR, trace, video or authenticated screenshots retained.
+
+## Confirmed privacy finding during remediation
+
+The initial successful-protocol log gate failed3/3. Fixed-category diagnostics
+proved one historical Keycloak `org.keycloak.events` WARN `LOGIN_ERROR` /
+`user_not_found` record at2026-09-23 08:15:40 contained the exact48-character local
+synthetic demo password as a substring. API, portal, PostgreSQL and migrate logs
+had zero matches. Fresh code/state/nonce/PKCE/cookie/StudyUID canaries were clean;
+password was the only matching category. No matching line/value was emitted.
+This remains a historical FAIL, not a passing scan after excluding old logs.
+Focused Security consultation required raw event-category suppression only,
+retained operational/business audit logs, explicit fake-username failure testing,
+and rotation/reseed of the exposed ignored local credential after timed expiry.

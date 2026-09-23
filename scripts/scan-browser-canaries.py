@@ -14,20 +14,27 @@ def main():
     ):
         return False
     root = Path(__file__).resolve().parent.parent
-    result = subprocess.run(
-        ["docker", "compose", "--env-file", "deploy/local/.env", "-f",
-         "deploy/local/compose.yml", "logs", "--no-color"],
-        cwd=root, capture_output=True, text=True, timeout=30, check=False,
-    )
-    if result.returncode or not result.stdout.strip():
-        return False
+    service_outputs = []
+    for service in ("api", "portal", "keycloak", "postgres", "migrate"):
+        result = subprocess.run(
+            ["docker", "compose", "--env-file", "deploy/local/.env", "-f",
+             "deploy/local/compose.yml", "logs", "--no-color", service],
+            cwd=root, capture_output=True, text=True, timeout=30, check=False,
+        )
+        if result.returncode or not result.stdout.strip():
+            return False
+        service_outputs.append(result.stdout)
     test_log = os.environ.get("ALISS_TEST_LOG")
     if not test_log:
         return False
     test_output = Path(test_log).read_text()
     if not test_output.strip():
         return False
-    return not any(value in output for value in canaries for output in (result.stdout, test_output))
+    for source, output in (("service", "\n".join(service_outputs)), ("test", test_output)):
+        if any(value in output for value in canaries):
+            print("browser-protocol-log-check-failed source=" + source)
+            return False
+    return True
 
 
 try:

@@ -41,6 +41,9 @@ services:
       KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HTTP_ENABLED: "true"
+      # Raw event details can contain user-supplied credentials or protocol data.
+      # Keep operational logs; business audit remains in the workflow service.
+      KC_LOG_LEVEL: "INFO,org.keycloak.events:off"
       ALISS_PORTAL_BFF_CLIENT_SECRET: ${ALISS_PORTAL_BFF_CLIENT_SECRET:?set ALISS_PORTAL_BFF_CLIENT_SECRET in deploy/local/.env}
     volumes:
       - ./keycloak/realm-aliss.json:/opt/keycloak/data/import/realm-aliss.json:ro

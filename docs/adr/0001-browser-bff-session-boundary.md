@@ -94,3 +94,12 @@ browser contexts because ports do not isolate cookies. Vite disables HMR and
 React refresh so its strict script policy needs no inline-script exception;
 manual full-page refresh is the supported development loop. No extra Compose
 port is published. Accepted Stage 2 deferrals remain unchanged.
+
+The Keycloak `org.keycloak.events` category is disabled at its source because raw
+failure-event details can retain an attempted username containing a mistakenly
+entered password. INFO operational logs and workflow transactional business audit
+remain enabled. Raw authentication-event diagnostics are intentionally unavailable
+in this synthetic POC. This narrow privacy correction follows Security review
+[5791725522](https://github.com/dgeorgievski/aliss/issues/13#issuecomment-5791725522);
+it does not disable authentication or account controls. Exact successful-protocol
+and deliberately rejected-input canary scans cover nonempty per-service logs.
