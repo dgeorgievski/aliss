@@ -108,17 +108,26 @@ export async function getSession(signal?: AbortSignal): Promise<Session> {
   );
 }
 
+export const sessionInvalidatedEvent = "aliss-session-invalidated";
+function checkSession(response: Response) {
+  if (response.status === 401)
+    window.dispatchEvent(new Event(sessionInvalidatedEvent));
+  return response;
+}
+
 async function request<T>(
   path: string,
   guard: (value: unknown) => value is T,
   signal?: AbortSignal,
 ): Promise<T> {
   return decode(
-    await fetch(path, {
-      cache: "no-store",
-      credentials: "same-origin",
-      signal,
-    }),
+    checkSession(
+      await fetch(path, {
+        cache: "no-store",
+        credentials: "same-origin",
+        signal,
+      }),
+    ),
     guard,
   );
 }
@@ -151,7 +160,7 @@ async function mutate<T>(
     },
     body: JSON.stringify(body),
   });
-  return decode(response, guard);
+  return decode(checkSession(response), guard);
 }
 
 export const createCase = (studyUid: string, token: string) =>
@@ -176,6 +185,7 @@ export async function assignCase(
       body: JSON.stringify({ radiologistSubjectId: subjectId }),
     },
   );
+  checkSession(response);
   if (response.status === 204) return;
   let value: unknown;
   try {

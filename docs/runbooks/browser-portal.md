@@ -81,3 +81,37 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down --v
 ```
 
 The second command deletes only the Compose-managed named PostgreSQL volume.
+
+## Retained Vite development profile
+
+Use only one active portal Origin per API process. Stop test runs before switching;
+restart the API and use a fresh browser context. The optional Vite process binds
+only `127.0.0.1:5173`; it is not another Compose publication. HMR is disabled to
+retain strict script CSP; refresh the page manually after source edits.
+
+```sh
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yml -f deploy/local/compose.vite.yml up -d --no-deps api
+npm run dev --prefix apps/portal-web
+# In another terminal, using the existing locally configured synthetic password:
+ALISS_PORTAL_ORIGIN=http://127.0.0.1:5173 ./scripts/verify-browser-workflow.sh
+# Stop Vite, restore default Origin and use a fresh browser context:
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up -d --no-deps api
+```
+
+Both modes require exact original Origin plus antiforgery. Host rewriting at the
+proxy does not rewrite Origin. The inactive origin cannot submit authenticated
+mutations. Native Safari remains a separately outstanding manual smoke; do not
+enable host automation permissions.
+
+## Focused login and lifecycle verification
+
+Use `e2e/login-smoke.spec.ts` first on all three engines. Run
+`e2e/auth-negatives.spec.ts` for callback and Origin failures. Real expiry is
+`e2e/fixed-expiry.spec.ts --workers=3`; allow the full fixed 15-minute lifetime
+under activity, and do not restart the API or saturate state concurrently.
+`e2e/infrastructure-lifecycle.spec.ts --workers=1` and
+`e2e/state-capacity.spec.ts --workers=1` require
+`ALISS_LIFECYCLE_HOOK` set to the absolute repository path of
+`scripts/browser-lifecycle-hook.sh`. These disrupt only the existing local
+synthetic API/IdP services and must run separately. Do not retain raw browser
+protocol dumps, traces, HAR, videos or authenticated screenshots.

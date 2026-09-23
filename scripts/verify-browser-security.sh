@@ -156,6 +156,7 @@ cookie_rejection=$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' \
 curl --noproxy '*' -sS -o /dev/null -H 'Host: rejected.invalid:8080' "$base/?default-host-query-canary-13" || true
 curl --noproxy '*' -sS -o /dev/null "$base/signin-oidc?code=callback-code-canary-13&state=callback-state-canary-13" || true
 compose logs --no-color >"$tmp_dir/compose.logs"
+[ -s "$tmp_dir/compose.logs" ] || fail empty-logs
 for canary in "$cookie_canary" cookie-rejection-canary-13 default-host-query-canary-13 callback-code-canary-13 callback-state-canary-13; do
   if grep -Fq "$canary" "$tmp_dir/compose.logs"; then fail log-canary; fi
 done

@@ -301,6 +301,7 @@ compose_services=$(compose config --services)
 for service in $compose_services; do
   service_log="$tmp_dir/compose-$service.log"
   compose logs "$service" >"$service_log"
+  [ -s "$service_log" ] || { echo "workflow-failed empty-service-log" >&2; exit 1; }
   scan_canary "$service" valid-study-uid "$synthetic_uid" "$service_log"
   scan_canary "$service" concurrent-study-uid "$concurrent_uid" "$service_log"
   scan_canary "$service" invalid-study-uid "$invalid_uid" "$service_log"

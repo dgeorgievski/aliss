@@ -14,7 +14,9 @@ fi
 
 docker compose --env-file "$env_file" -f "$compose_file" logs --no-color >"$tmp_file"
 
-for key in ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_PORTAL_BFF_CLIENT_SECRET ALISS_CURSOR_KEY; do
+[ -s "$tmp_file" ] || { echo "local-log-scan-failed reason=empty-logs" >&2; exit 1; }
+
+for key in ALISS_DEMO_PASSWORD ALISS_DB_PASSWORD ALISS_KEYCLOAK_ADMIN_PASSWORD ALISS_PORTAL_BFF_CLIENT_SECRET ALISS_CURSOR_KEY; do
   value=$(sed -n "s/^${key}=//p" "$env_file")
   if [ -n "$value" ] && grep -Fq -- "$value" "$tmp_file"; then
     echo "local-log-scan-failed reason=secret-value key=$key" >&2
