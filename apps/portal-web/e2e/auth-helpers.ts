@@ -12,17 +12,32 @@ export type CookieTraffic = {
   identity: string[];
   portal: string[];
   callbacks: string[];
+  privacyChecks: Promise<boolean>[];
 };
 
 export function observeCookieTraffic(page: Page): CookieTraffic {
-  const traffic: CookieTraffic = { identity: [], portal: [], callbacks: [] };
+  const traffic: CookieTraffic = {
+    identity: [],
+    portal: [],
+    callbacks: [],
+    privacyChecks: [],
+  };
   page.on("request", (request: Request) => {
     const url = new URL(request.url());
-    const cookie = request.headers()["cookie"] ?? "";
-    if (url.hostname === "localhost") traffic.identity.push(cookie);
-    if (url.hostname === "127.0.0.1") traffic.portal.push(cookie);
-    if (url.hostname === "127.0.0.1" && url.pathname === "/signin-oidc")
-      traffic.callbacks.push(cookie);
+    traffic.privacyChecks.push(
+      request.allHeaders().then((headers) => {
+        const cookie = headers["cookie"] ?? "";
+        const referer = headers["referer"] ?? "";
+        if (url.hostname === "localhost") traffic.identity.push(cookie);
+        if (url.hostname === "127.0.0.1") traffic.portal.push(cookie);
+        if (url.hostname === "127.0.0.1" && url.pathname === "/signin-oidc")
+          traffic.callbacks.push(cookie);
+        return (
+          !(url.hostname === "localhost" && referer.startsWith(portalOrigin)) &&
+          !/signin-oidc|signout-callback-oidc|[?&](code|state)=/i.test(referer)
+        );
+      }),
+    );
   });
   return traffic;
 }
@@ -41,26 +56,48 @@ export async function login(page: Page, username: string, landingPath: string) {
   const loginRequest = page.waitForRequest((request) =>
     request.url().endsWith("/auth/login"),
   );
-  await signIn.click();
-  const submitted = await loginRequest;
-  expect(submitted.postData() ?? "").toContain("__RequestVerificationToken=");
-  expect(submitted.headers()["origin"]).toBe(portalOrigin);
-  await expect(page).toHaveURL(
-    new RegExp(`^${identityOrigin.replaceAll(".", "\\.")}/`),
+  const loginResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/auth/login"),
   );
+  await signIn.click();
+  expect((await loginResponse).headers()["referrer-policy"]).toBe(
+    "no-referrer",
+  );
+  const submitted = await loginRequest;
+  expect(
+    new URLSearchParams(submitted.postData() ?? "").has(
+      "__RequestVerificationToken",
+    ),
+  ).toBe(true);
+  expect(submitted.headers()["origin"]).toBe(portalOrigin);
+  await expect
+    .poll(() => new URL(page.url()).origin === identityOrigin)
+    .toBe(true);
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
-  await expect(page).toHaveURL(`${portalOrigin}${landingPath}`);
+  await expect
+    .poll(() => page.url() === `${portalOrigin}${landingPath}`)
+    .toBe(true);
 }
 
 export async function logout(page: Page) {
+  const submitted = page.waitForRequest((request) =>
+    request.url().endsWith("/auth/logout"),
+  );
+  const redirected = page.waitForResponse((response) =>
+    response.url().endsWith("/auth/logout"),
+  );
   await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await submitted).headers()["origin"]).toBe(portalOrigin);
+  expect((await redirected).headers()["referrer-policy"]).toBe("no-referrer");
   if (new URL(page.url()).hostname === "localhost") {
     const confirm = page.getByRole("button", { name: /sign out|logout|yes/i });
     if (await confirm.isVisible()) await confirm.click();
   }
-  await expect(page).toHaveURL(`${portalOrigin}/signed-out`);
+  await expect
+    .poll(() => page.url() === `${portalOrigin}/signed-out`)
+    .toBe(true);
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
 }
 
@@ -68,6 +105,7 @@ export async function assertCookieBoundaries(
   context: BrowserContext,
   traffic: CookieTraffic,
 ) {
+  expect((await Promise.all(traffic.privacyChecks)).every(Boolean)).toBe(true);
   expect(traffic.callbacks.length).toBeGreaterThan(0);
   expect(
     traffic.callbacks.some((value) => /aliss\.oidc\.corr\./i.test(value)),

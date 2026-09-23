@@ -66,6 +66,13 @@ videos, or network archives. WebKit is not Safari; record a current Safari smoke
 separately. Browser authentication is a mandatory gate: a `csrf-rejected`
 result is a failed check, not a reason to relax Origin or antiforgery controls.
 
+The effective referrer-policy matrix is response-specific. Navigable portal HTML
+and every SPA fallback return exactly one `same-origin` policy. Auth redirects,
+callbacks, session/BFF/API responses, health, assets, and edge errors return
+exactly one `no-referrer` policy. Browser checks must additionally prove that
+Keycloak authorization/logout requests receive neither a portal `Referer` nor a
+portal cookie.
+
 ## Stop and reset
 
 ```sh

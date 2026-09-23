@@ -15,7 +15,7 @@ test("anonymous portal is hardened and keeps browser storage empty", async ({
     "unsafe-inline",
   );
   expect(response?.headers()["x-content-type-options"]).toBe("nosniff");
-  expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(response?.headers()["referrer-policy"]).toBe("same-origin");
   expect(response?.headers()["x-frame-options"]).toBe("DENY");
   await expect(
     page.getByRole("button", { name: "Sign in with Keycloak" }),

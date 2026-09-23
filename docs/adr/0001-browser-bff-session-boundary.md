@@ -34,6 +34,14 @@ requests require exact Origin, antiforgery, and content type. Forwarded headers
 are not trusted. Runtime assets are local and the edge applies restrictive
 browser policy.
 
+Referrer policy is classified by response representation. Navigable portal HTML
+and SPA-shell fallbacks use `same-origin` so native login and logout forms retain
+the exact tuple Origin required by the BFF. Login/logout responses and redirects,
+OIDC callbacks, session/BFF/API JSON, health, assets, and edge errors use
+`no-referrer`. The document meta policy matches the HTML response. Neither
+`Referer` nor another fetch-metadata header substitutes for exact Origin and the
+antiforgery cookie/token pair.
+
 Discovery uses bounded tenant-filtered SQL and integrity-protected cursors scoped
 to operation, clinic, subject, and role. Assignment revalidates target eligibility
 inside its transaction and uses the exact list version.

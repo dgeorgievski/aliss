@@ -12,6 +12,23 @@ fail() {
   exit 1
 }
 
+assert_policy_file() {
+  header_file=$1
+  expected=$2
+  count=$(awk 'tolower($1) == "referrer-policy:" { count++ } END { print count+0 }' "$header_file")
+  [ "$count" = 1 ] || fail "referrer-policy-count-$expected-$(basename "$header_file")"
+  value=$(awk 'tolower($1) == "referrer-policy:" { gsub("\\r", ""); sub(/^[^:]+:[[:space:]]*/, ""); print }' "$header_file")
+  [ "$value" = "$expected" ] || fail "referrer-policy-value-$expected-$(basename "$header_file")"
+}
+
+capture_policy() {
+  name=$1
+  expected=$2
+  shift 2
+  curl --noproxy '*' -sS -D "$tmp_dir/$name.headers" -o "$tmp_dir/$name.body" "$@"
+  assert_policy_file "$tmp_dir/$name.headers" "$expected"
+}
+
 bootstrap() {
   jar=$1
   body=$2
@@ -21,8 +38,26 @@ bootstrap() {
 
 bootstrap "$tmp_dir/one.cookies" "$tmp_dir/one.json" "$tmp_dir/one.headers"
 bootstrap "$tmp_dir/two.cookies" "$tmp_dir/two.json" "$tmp_dir/two.headers"
+assert_policy_file "$tmp_dir/one.headers" no-referrer
 token_one=$(jq -er .antiforgeryToken "$tmp_dir/one.json")
 token_two=$(jq -er .antiforgeryToken "$tmp_dir/two.json")
+
+for route in / /create /dispatch /assigned /cases/opaque-case-id /no-workflow /signed-out /error /unknown-spa-route; do
+  safe_name=$(printf '%s' "$route" | tr '/-' '__')
+  capture_policy "document-$safe_name" same-origin -H 'Accept: text/html' "$base$route"
+done
+grep -Fq '<meta name="referrer" content="same-origin"' "$tmp_dir/document-_.body" || fail document-meta-policy
+asset_path=$(sed -n 's/.*src="\([^"?]*\/assets\/[^"?]*\.js\)".*/\1/p' "$tmp_dir/document-_.body" | head -n 1)
+[ -n "$asset_path" ] || fail asset-path
+capture_policy asset no-referrer "$base$asset_path"
+capture_policy missing-asset no-referrer "$base/assets/missing.js"
+capture_policy method-error no-referrer -X POST "$base/index.html"
+capture_policy health no-referrer "$base/health/ready"
+capture_policy api-error no-referrer "$base/api/cases"
+capture_policy bff-error no-referrer "$base/bff/cases"
+capture_policy callback-error no-referrer "$base/signin-oidc?code=header-code-canary-13&state=header-state-canary-13"
+capture_policy signout-callback no-referrer "$base/signout-callback-oidc"
+capture_policy default-error no-referrer -H 'Host: rejected.invalid:8080' "$base/"
 
 grep -Eiq '^set-cookie: aliss\.portal\.csrf=.*path=/; samesite=strict; httponly' "$tmp_dir/one.headers" || fail csrf-cookie
 if grep -Eiq '^set-cookie: .*domain=' "$tmp_dir/one.headers"; then fail cookie-domain; fi
@@ -32,6 +67,15 @@ missing_origin=$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' -b "$tmp_
   --data-urlencode "__RequestVerificationToken=$token_one" \
   --data-urlencode 'returnUrl=/' "$base/auth/login")
 [ "$missing_origin" = 403 ] || fail missing-origin
+
+for origin in null http://localhost:8080 https://foreign.invalid malformed; do
+  status=$(curl --noproxy '*' -sS -D "$tmp_dir/origin.headers" -o "$tmp_dir/origin.json" -w '%{http_code}' \
+    -b "$tmp_dir/one.cookies" -H "Origin: $origin" \
+    --data-urlencode "__RequestVerificationToken=$token_one" --data-urlencode 'returnUrl=/' "$base/auth/login")
+  [ "$status" = 403 ] || fail invalid-origin
+  assert_policy_file "$tmp_dir/origin.headers" no-referrer
+  jq -e '.code == "csrf-rejected" and .status == 403' "$tmp_dir/origin.json" >/dev/null || fail origin-error-shape
+done
 
 cross_session=$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' -b "$tmp_dir/one.cookies" -X POST \
   -H 'Origin: http://127.0.0.1:8080' \
@@ -61,6 +105,7 @@ valid_login=$(curl --noproxy '*' -sS -o /dev/null -D "$tmp_dir/login.headers" -w
   --data-urlencode "__RequestVerificationToken=$token_one" \
   --data-urlencode 'returnUrl=/' "$base/auth/login")
 [ "$valid_login" = 302 ] || fail valid-login
+assert_policy_file "$tmp_dir/login.headers" no-referrer
 grep -Eiq '^location: http://localhost:8080/realms/aliss/protocol/openid-connect/auth\?' "$tmp_dir/login.headers" || fail public-location
 if grep -Fq 'keycloak:8080' "$tmp_dir/login.headers"; then fail internal-location; fi
 grep -Eiq '^set-cookie: aliss\.oidc\.corr\..*path=/signin-oidc;.*samesite=lax;.*httponly' "$tmp_dir/login.headers" || fail correlation-cookie
@@ -85,10 +130,12 @@ done
 printf 'GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nHost: localhost:8080\r\nConnection: close\r\n\r\n' \
   | nc 127.0.0.1 8080 >"$tmp_dir/duplicate-host.response"
 grep -Eq '^HTTP/1\.[01] 400 ' "$tmp_dir/duplicate-host.response" || fail duplicate-host
+assert_policy_file "$tmp_dir/duplicate-host.response" no-referrer
 
 printf 'GET http://localhost:8080/realms/aliss/ HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nConnection: close\r\n\r\n' \
   | nc 127.0.0.1 8080 >"$tmp_dir/absolute-form.response"
 grep -Eq '^HTTP/1\.[01] 400 ' "$tmp_dir/absolute-form.response" || fail absolute-form
+assert_policy_file "$tmp_dir/absolute-form.response" no-referrer
 
 portal_to_idp=$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' "$base/realms/aliss/.well-known/openid-configuration")
 [ "$portal_to_idp" = 404 ] || fail portal-to-idp
@@ -121,4 +168,4 @@ bearer_to_bff=$(curl --noproxy '*' -sS -o "$tmp_dir/bff.json" -w '%{http_code}' 
 [ "$bearer_to_bff" = 401 ] || fail bearer-to-bff
 jq -e '.code == "session-expired" and .status == 401' "$tmp_dir/bff.json" >/dev/null || fail bff-error-shape
 
-echo "browser-security-ok csrf=403 cross-session=403 content-type=403 return-url=400 challenge=302 host-matrix=400 duplicate-host=400 absolute-form=400 cross-vhost=404/404 cookie-rejection=400 issuer=exact logs=clean scheme-api=401 scheme-bff=401 cookies=host-only"
+echo "browser-security-ok csrf=403 cross-session=403 content-type=403 return-url=400 challenge=302 host-matrix=400 duplicate-host=400 absolute-form=400 cross-vhost=404/404 cookie-rejection=400 issuer=exact referrer-policy=exact logs=clean scheme-api=401 scheme-bff=401 cookies=host-only"

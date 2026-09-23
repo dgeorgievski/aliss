@@ -1,0 +1,97 @@
+import { expect, test, type Page } from "@playwright/test";
+import { login, logout, portalOrigin } from "./auth-helpers";
+
+test.describe.configure({ mode: "serial" });
+test.beforeEach(() => {
+  test.skip(
+    !process.env.ALISS_DEMO_PASSWORD,
+    "local synthetic identity password is required",
+  );
+});
+
+async function createSyntheticCase(page: Page) {
+  await page
+    .getByLabel("Synthetic Study UID")
+    .fill(`2.25.13.${Date.now()}.${Math.floor(Math.random() * 1000000)}`);
+  await page.getByRole("button", { name: "Create case", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Case created." }),
+  ).toBeVisible();
+}
+
+async function expectNoStoredState(page: Page) {
+  const empty = await page.evaluate(async () => ({
+    local: localStorage.length === 0,
+    session: sessionStorage.length === 0,
+    caches: (await caches.keys()).length === 0,
+    databases: (await indexedDB.databases()).length === 0,
+    workers: (await navigator.serviceWorker.getRegistrations()).length === 0,
+  }));
+  expect(Object.values(empty).every(Boolean)).toBe(true);
+}
+
+test("refresh, logout history, and identity switch discard prior workflow state", async ({
+  page,
+}) => {
+  await login(page, "clinic-user-a", "/create");
+  await createSyntheticCase(page);
+  await expectNoStoredState(page);
+  await page.reload();
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveValue("");
+  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  await createSyntheticCase(page);
+  await logout(page);
+  await page.goBack();
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  await login(page, "administrator-a", "/no-workflow");
+  await expect(
+    page.getByRole("heading", { name: "No case workflow" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expectNoStoredState(page);
+  await logout(page);
+});
+
+test("another tab revalidates after logout when made visible", async ({
+  page,
+  context,
+}) => {
+  await login(page, "clinic-user-a", "/create");
+  const other = await context.newPage();
+  await other.goto(`${portalOrigin}/create`);
+  await createSyntheticCase(other);
+  await page.bringToFront();
+  await logout(page);
+  await other.bringToFront();
+  await expect(
+    other.getByRole("button", { name: "Sign in with Keycloak" }),
+  ).toBeVisible();
+  await expect(other.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(other.getByText(/Case created\./)).toHaveCount(0);
+  await other.close();
+});
+
+test("a real server 401 clears the expired-session form without navigation", async ({
+  page,
+  context,
+}) => {
+  await login(page, "clinic-user-a", "/create");
+  await createSyntheticCase(page);
+  // Losing the browser session exercises the real server denial without
+  // changing the fixed server lifetime or mocking a successful session.
+  await context.clearCookies({ name: "aliss.portal.session" });
+  const denied = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/bff/cases" &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Create case", exact: true }).click();
+  expect((await denied).status()).toBe(401);
+  await expect(
+    page.getByRole("button", { name: "Sign in with Keycloak" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByText(/Case created\./)).toHaveCount(0);
+  await expectNoStoredState(page);
+});

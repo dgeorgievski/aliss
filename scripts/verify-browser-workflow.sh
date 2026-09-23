@@ -12,7 +12,7 @@ export ALISS_DEMO_PASSWORD
 
 (
   cd apps/portal-web
-  npm run test:e2e -- e2e/authenticated-workflow.spec.ts --workers=1
+  npm run test:e2e -- e2e/authenticated-workflow.spec.ts e2e/session-lifecycle.spec.ts --workers=1
 )
 
 echo browser-workflow-ok browsers=chromium,firefox,webkit roles=clinic,dispatcher,administrator,radiologist tenant-isolation=verified cookies=isolated
