@@ -30,7 +30,7 @@ test("unavailable IdP logout revokes locally and next login requires interaction
   test.setTimeout(180_000); // Includes stopping and restoring the IdP.
   await login(page, "clinic-user-a", "/create");
   const survivingIdpSession = (
-    await context.cookies("http://localhost:8080")
+    await context.cookies("http://localhost:8080/realms/aliss/")
   ).some((cookie) => cookie.name === "KEYCLOAK_SESSION");
   expect(survivingIdpSession).toBe(true);
   hook("stop-idp");
