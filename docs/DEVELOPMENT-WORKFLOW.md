@@ -165,6 +165,12 @@ Large disposable UI experiments can be low risk.
 
 ## Checkpoints
 
+Coordinator reports use [the coordinator checkpoint template](templates/coordinator-checkpoint.md)
+across workflows. Use the compact confirmation for routine role transitions;
+use the full checkpoint for material decisions, pause/resume, and completion of
+an authorized workflow. This organizes existing evidence and does not add a
+review gate or require duplicate test execution.
+
 Tier 0 work may remain local and disposable. Tier 1 and above should use the Aliss
 work-item issue form. For tracked work, persist a role-completion checkpoint before a board update or
 handoff, using the selected workflow's template where available. Also record a
