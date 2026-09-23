@@ -143,6 +143,13 @@ authority does not authorize merge, deployment, issue closure, or permission
 changes. If an update is blocked, report the checkpoint URL, current and intended
 status, and exact blocker; do not claim that the handoff is complete.
 
+## Stage 1 browser testing
+
+Follow `docs/runbooks/stage-1-browser-testing.md`: automate Chromium, Firefox,
+and WebKit; defer native Safari automation when host permissions prevent it,
+and record native Safari manual smoke evidence separately. Do not treat a
+WebKit pass as a native Safari pass.
+
 ## Working rules
 
 - Prefer a thin vertical slice that produces observable learning.
