@@ -26,37 +26,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [masked, setMasked] = useState(true);
 
   const generation = useRef(0);
+  const active = useRef(true);
+  const inFlight = useRef<Promise<void> | null>(null);
   const observedIdentity = useRef<string | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
 
   const invalidatePending = useCallback(() => {
+    active.current = false;
     ++generation.current;
   }, []);
 
-  const refresh = useCallback(async () => {
-    const current = ++generation.current;
+  const refresh = useCallback(() => {
+    ++generation.current;
     setMasked(true);
-    const controller = new AbortController();
-    try {
-      const next = await getSession(controller.signal);
-      if (current !== generation.current) return;
-      const identity = next.authenticated ? next.sessionEpoch : "anonymous";
-      if (observedIdentity.current !== identity) {
-        observedIdentity.current = identity;
-        // Notification only: no identity, credential, or workflow data crosses tabs.
-        channel.current?.postMessage("session-changed");
+    if (inFlight.current) return inFlight.current;
+    // Serialize the HTTP requests as well as React updates: parallel anonymous
+    // bootstraps can set different antiforgery cookies in response order.
+    const run = async () => {
+      let current = generation.current;
+      try {
+        do {
+          current = generation.current;
+          try {
+            const next = await getSession();
+            if (!active.current || current !== generation.current) continue;
+            const identity = next.authenticated
+              ? next.sessionEpoch
+              : "anonymous";
+            if (observedIdentity.current !== identity) {
+              observedIdentity.current = identity;
+              // Notification only: never identity, credential or workflow data.
+              channel.current?.postMessage("session-changed");
+            }
+            setSession(next);
+          } catch (error) {
+            if (!active.current || current !== generation.current) continue;
+            setSession({ authenticated: false, antiforgeryToken: "" });
+            if (!(error instanceof ApiError))
+              console.error("session-refresh-failed");
+          }
+        } while (active.current && current !== generation.current);
+      } finally {
+        inFlight.current = null;
+        if (active.current && current === generation.current) setMasked(false);
       }
-      setSession(next);
-    } catch (error) {
-      if (current !== generation.current) return;
-      setSession({ authenticated: false, antiforgeryToken: "" });
-      if (!(error instanceof ApiError)) console.error("session-refresh-failed");
-    } finally {
-      if (current === generation.current) setMasked(false);
-    }
+    };
+    inFlight.current = run();
+    return inFlight.current;
   }, []);
 
   useEffect(() => {
+    active.current = true;
     void refresh();
   }, [refresh]);
   useEffect(() => {

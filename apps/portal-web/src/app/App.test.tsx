@@ -206,3 +206,50 @@ test.each([
     expect(requests).toContain(`${endpoint}?limit=25&cursor=opaque%2Bcursor`);
   },
 );
+
+test("overlapping lifecycle refreshes serialize antiforgery cookie bootstrap", async () => {
+  let release!: (response: Response) => void;
+  let calls = 0;
+  const first = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls++;
+      return calls === 1
+        ? first
+        : new Response(
+            JSON.stringify({
+              ...session,
+              antiforgeryToken: "latest-cookie-bound-token",
+            }),
+            { status: 200 },
+          );
+    }),
+  );
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  // A second bootstrap must not race the first response's Set-Cookie header.
+  expect(calls).toBe(1);
+  await act(async () => {
+    release(new Response(JSON.stringify(session), { status: 200 }));
+  });
+  const signIn = await screen.findByRole("button", {
+    name: "Sign in with Keycloak",
+  });
+  expect(calls).toBe(2);
+  expect(
+    signIn
+      .closest("form")
+      ?.querySelector<HTMLInputElement>(
+        "input[name='__RequestVerificationToken']",
+      )?.value,
+  ).toBe("latest-cookie-bound-token");
+});
