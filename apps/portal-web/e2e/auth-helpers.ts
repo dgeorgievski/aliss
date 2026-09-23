@@ -232,9 +232,14 @@ export async function assertCookieBoundaries(
 
 async function assertRedirectMetadata(page: Page, request: Request) {
   const response = await request.response();
-  if (response)
+  if (response) {
+    if (response.status() !== 302)
+      console.log(
+        `redirect diagnostic: unexpected-status=${response.status()}`,
+      );
+    expect(response.status()).toBe(302);
     expect(response.headers()["referrer-policy"]).toBe("no-referrer");
-  else {
+  } else {
     // Playwright WebKit omits intermediate cross-origin redirect responses.
     // The smoke suite probes these exact server responses through a separate
     // HTTP jar; actual browser traffic still verifies no-referrer behavior.
