@@ -6,8 +6,6 @@ import {
   observeCookieTraffic,
 } from "./auth-helpers";
 
-test.describe.configure({ mode: "serial" });
-
 test("authenticated workflow preserves role, tenant, and cookie boundaries", async ({
   page,
   context,

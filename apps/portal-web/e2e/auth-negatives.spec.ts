@@ -59,30 +59,47 @@ for (const control of ["correlation", "nonce", "code", "pkce"] as const) {
     page,
     context,
   }) => {
-    if (control === "pkce") {
-      await page.route("**/protocol/openid-connect/auth?*", async (route) => {
-        const url = new URL(route.request().url());
-        url.searchParams.set("code_challenge", "A".repeat(43));
-        await route.continue({ url: url.toString() });
+    let tampered = false;
+    // Chromium/Firefox route only the first request of a redirect chain.
+    // Intercept the actual response that starts the redirect, preserving its
+    // status/body/headers except the one deliberately invalidated control.
+    await page.route("**/*", async (route) => {
+      const incoming = route.request();
+      const url = new URL(incoming.url());
+      const start = control === "pkce" && url.pathname === "/auth/login";
+      const finish =
+        control !== "pkce" &&
+        url.pathname.includes("/login-actions/authenticate");
+      if (incoming.method() !== "POST" || !(start || finish)) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch({ maxRedirects: 0 });
+      const headers = response.headers();
+      if (response.status() !== 302 || !headers.location) {
+        await route.fulfill({ response });
+        return;
+      }
+      const redirect = new URL(headers.location, incoming.url());
+      if (control === "pkce")
+        redirect.searchParams.set("code_challenge", "A".repeat(43));
+      else if (control === "code")
+        redirect.searchParams.set("code", "invalid-synthetic-code");
+      else
+        await context.clearCookies({
+          name:
+            control === "nonce"
+              ? /^aliss\.oidc\.nonce\./
+              : /^aliss\.oidc\.corr\./,
+        });
+      tampered = true;
+      await route.fulfill({
+        response,
+        headers: { ...headers, location: redirect.toString() },
       });
-    } else {
-      await page.route("**/signin-oidc?*", async (route) => {
-        if (control === "code") {
-          const url = new URL(route.request().url());
-          url.searchParams.set("code", "invalid-synthetic-code");
-          await route.continue({ url: url.toString() });
-        } else {
-          await context.clearCookies({
-            name:
-              control === "nonce"
-                ? /^aliss\.oidc\.nonce\./
-                : /^aliss\.oidc\.corr\./,
-          });
-          await route.continue();
-        }
-      });
-    }
+    });
     await login(page, "clinic-user-a", "/error");
+    expect(tampered).toBe(true);
     const session = await context.request.get(`${portalOrigin}/auth/session`);
     expect((await session.json()).authenticated === false).toBe(true);
     expect(

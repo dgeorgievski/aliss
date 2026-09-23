@@ -8,7 +8,15 @@ import type {
 // Browser failures can contain callback URLs, fill values and DOM content.
 // Emit only fixed test titles/status; never serialize errors, steps or attachments.
 export default class SanitizedReporter implements Reporter {
+  private counts = {
+    passed: 0,
+    failed: 0,
+    timedOut: 0,
+    skipped: 0,
+    interrupted: 0,
+  };
   onTestEnd(test: TestCase, result: TestResult) {
+    this.counts[result.status]++;
     console.log(
       `${test.parent.project()?.name ?? "browser"}: ${test.title}: ${result.status}`,
     );
@@ -53,7 +61,9 @@ export default class SanitizedReporter implements Reporter {
       console.log(value);
   }
   onEnd(result: FullResult) {
-    console.log(`browser-suite: ${result.status}`);
+    console.log(
+      `browser-suite: ${result.status} passed=${this.counts.passed} failed=${this.counts.failed} timedOut=${this.counts.timedOut} skipped=${this.counts.skipped} interrupted=${this.counts.interrupted}`,
+    );
   }
   onError() {
     console.error(

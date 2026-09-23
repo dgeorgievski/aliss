@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login, logout, portalOrigin } from "./auth-helpers";
 
-test.describe.configure({ mode: "serial" });
 test.beforeEach(() => {
   if (!process.env.ALISS_DEMO_PASSWORD)
     throw new Error("Local synthetic identity password is required");
