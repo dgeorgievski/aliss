@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { login } from "./auth-helpers";
+import { login, portalOrigin } from "./auth-helpers";
 
 test("successful protocol and synthetic values are absent from nonempty logs", async ({
   page,
@@ -46,6 +46,14 @@ test("successful protocol and synthetic values are absent from nonempty logs", a
   ).toBeVisible();
   await Promise.all(snapshots);
   expect(canaries.size >= 7).toBe(true);
+  scanCanaries(scanner, canaries, groups);
+});
+
+function scanCanaries(
+  scanner: string,
+  canaries: Set<string>,
+  groups: Map<string, Set<string>>,
+) {
   // Exact values travel only through stdin and process memory. Never use argv,
   // temporary canary files, assertion dumps, or retained authenticated artifacts.
   try {
@@ -84,4 +92,34 @@ test("successful protocol and synthetic values are absent from nonempty logs", a
       "Successful-protocol exact-canary scan failed (sensitive diagnostics suppressed)",
     );
   }
+}
+
+test("failed interactive IdP login does not disclose supplied credentials", async ({
+  page,
+  context,
+}) => {
+  const scanner = process.env.ALISS_PROTOCOL_LOG_SCANNER;
+  if (!scanner)
+    throw new Error("Local privacy scanner configuration is required");
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+  const username = `synthetic-invalid-user-${suffix}`;
+  const password = `synthetic-invalid-password-${suffix}`;
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in with Keycloak" }).click();
+  await page.locator("#username").fill(username);
+  await page.locator("#password").fill(password);
+  await page.locator("#kc-login").click();
+  await expect(
+    page.getByText("Invalid username or password.", { exact: true }),
+  ).toBeVisible();
+  const session = await context.request.get(`${portalOrigin}/auth/session`);
+  expect((await session.json()).authenticated === false).toBe(true);
+  scanCanaries(
+    scanner,
+    new Set([username, password]),
+    new Map([
+      ["username", new Set([username])],
+      ["wrong_password", new Set([password])],
+    ]),
+  );
 });

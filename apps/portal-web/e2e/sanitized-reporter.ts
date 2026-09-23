@@ -50,7 +50,7 @@ export default class SanitizedReporter implements Reporter {
       /^history evidence: restored-persisted=(true|false) prior-user-content-cleared=true$/.test(
         value,
       ) ||
-      /^privacy evidence: failing-canary-category=(password|code|state|nonce|code_challenge|cookie|study)$/.test(
+      /^privacy evidence: failing-canary-category=(password|username|wrong_password|code|state|nonce|code_challenge|cookie|study)$/.test(
         value,
       ) ||
       /^privacy evidence: scan-failure-source=(service|test|scanner-execution-or-input)$/.test(
