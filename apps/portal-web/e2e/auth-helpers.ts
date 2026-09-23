@@ -198,7 +198,7 @@ export async function assertCookieBoundaries(
     ),
   ).toBe(true);
 
-  const cookies = await context.cookies([portalOrigin, identityOrigin]);
+  const cookies = await context.cookies();
   expect(
     cookies
       .filter((cookie) => cookie.name.startsWith("aliss."))
