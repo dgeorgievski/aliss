@@ -9,7 +9,14 @@ source="$source_dir/$(basename "$source")"
 [ -f "$source" ] || { echo 'Reviewed source file required' >&2; exit 1; }
 output_dir=${ALISS_RADIOGRAPH_OUTPUT_DIR:-"$repo_dir/.local/public-radiograph"}
 mkdir -p "$output_dir"
-rm -f "$output_dir/radiograph.dcm"
+output_dir=$(CDPATH= cd -- "$output_dir" && pwd -P)
+# Compare filesystem identity before any cleanup or Docker operation. -ef follows
+# symlinks and catches hardlinks as well as aliases through parent directories.
+if [ "$source" -ef "$output_dir/radiograph.dcm" ]; then
+  echo 'Source and derivative must be separate files' >&2
+  exit 1
+fi
+# Only the guarded Python preparation may remove a stale derivative.
 docker build -t aliss-radiograph-preparer:1 -f scripts/imaging/prepare.Dockerfile scripts/imaging
 docker run --rm --network none --read-only --tmpfs /tmp \
   --mount "type=bind,src=$source,dst=/input/source.dcm,readonly" \

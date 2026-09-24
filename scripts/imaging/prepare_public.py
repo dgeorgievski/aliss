@@ -63,7 +63,7 @@ def reconstruct(data):
     return output.getvalue()
 
 def prepare(source, destination, manifest):
-    if source.resolve() == destination.resolve():
+    if source.resolve() == destination.resolve() or (destination.exists() and source.samefile(destination)):
         raise ValueError('Source must remain separate')
     destination.unlink(missing_ok=True)
     with source.open('rb') as handle:

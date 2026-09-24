@@ -53,6 +53,22 @@ class PublicFixtureTests(unittest.TestCase):
                 prepare(source, source, self.manifest)
             self.assertEqual(source.read_bytes(), b'wrong')
 
+    def test_python_guard_preserves_symlink_and_hardlink_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source.dcm'
+            source.write_bytes(b'non-medical source preservation sentinel')
+            for kind in ('symlink', 'hardlink'):
+                output = root / kind
+                if kind == 'symlink':
+                    output.symlink_to(source)
+                else:
+                    os.link(source, output)
+                with self.assertRaises(ValueError):
+                    prepare(source, output, self.manifest)
+                self.assertTrue(output.exists())
+                self.assertEqual(output.read_bytes(), source.read_bytes())
+
     def test_atomic_success_and_derivative_hash_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'derivative.dcm'

@@ -31,6 +31,8 @@ data/COVID-19-AR-July132020_NBIA-manifest-30c/covid_19_ar/COVID-19-AR-16406488/2
 An alternate location for the **same checksum-locked file** may be supplied as the
 single quoted argument to either script. `./scripts/prepare-public-radiograph.sh`
 only prepares `.local/public-radiograph/radiograph.dcm`; it does not import.
+Source/output collisions, including symlink and hardlink aliases, are rejected
+before preparation or stale-derivative cleanup.
 The seed command prepares into an invocation-isolated temporary directory, verifies
 the archive bytes/tags/hierarchy, then transactionally publishes the catalog using
 the existing Compose jobs. Any failure withholds new publication; an already-ready
