@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "apps/portal-web/**"
+      - "apps/viewer-ohif/**"
+      - "tests/security/viewer-lifecycle.test.mjs"
+      - "scripts/imaging/**"
+      - "fixtures/xray/synthetic/**"
       - "services/case-api/**"
       - "deploy/local/**"
       - ".github/workflows/portal-regression.yml"
@@ -26,6 +30,7 @@ jobs:
       - run: npm run format:check --prefix apps/portal-web
       - run: npm run lint --prefix apps/portal-web
       - run: npm run typecheck --prefix apps/portal-web
+      - run: node --test tests/security/viewer-lifecycle.test.mjs
       - run: npm test --prefix apps/portal-web
       - run: npm run build --prefix apps/portal-web
 

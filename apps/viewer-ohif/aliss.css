@@ -1,0 +1,7 @@
+/* Keep the established 2D viewer tools visible for this bounded POC slice. */
+[data-cy="MeasurementTools"],
+[data-cy="TrackballRotate"],
+[data-cy="Capture"],
+[data-cy="Layout"],
+[data-cy="Crosshairs"],
+[data-cy="MoreTools"] { display: none !important; }

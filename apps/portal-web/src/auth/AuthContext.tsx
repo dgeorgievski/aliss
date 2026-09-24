@@ -18,6 +18,7 @@ type AuthState = {
   session: Session | null;
   masked: boolean;
   refresh: () => Promise<void>;
+  beginLogout: () => void;
 };
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -30,6 +31,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const inFlight = useRef<Promise<void> | null>(null);
   const observedIdentity = useRef<string | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
+  const expiryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deadline = useRef<{ epoch: string; at: number } | null>(null);
+
+  const beginLogout = useCallback(() => {
+    active.current = false;
+    if (expiryTimer.current) clearTimeout(expiryTimer.current);
+    ++generation.current;
+    setMasked(true);
+    channel.current?.postMessage("logout-started");
+  }, []);
 
   const invalidatePending = useCallback(() => {
     active.current = false;
@@ -48,8 +59,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         do {
           current = generation.current;
           try {
+            const started = Date.now();
             const next = await getSession();
             if (!active.current || current !== generation.current) continue;
+            if (expiryTimer.current) clearTimeout(expiryTimer.current);
+            if (next.authenticated) {
+              const candidate = started + next.expiresInSeconds * 1000;
+              const at =
+                deadline.current?.epoch === next.sessionEpoch
+                  ? Math.min(deadline.current.at, candidate)
+                  : candidate;
+              deadline.current = { epoch: next.sessionEpoch, at };
+              if (at <= Date.now()) {
+                setSession({ authenticated: false, antiforgeryToken: "" });
+                continue;
+              }
+              expiryTimer.current = setTimeout(() => {
+                ++generation.current;
+                setSession(null);
+                setMasked(true);
+                channel.current?.postMessage("session-changed");
+                void refresh();
+              }, at - Date.now());
+            } else {
+              deadline.current = null;
+            }
             const identity = next.authenticated
               ? next.sessionEpoch
               : "anonymous";
@@ -68,7 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } while (active.current && current !== generation.current);
       } finally {
         inFlight.current = null;
-        if (active.current && current === generation.current) setMasked(false);
+        if (
+          active.current &&
+          current === generation.current &&
+          document.visibilityState !== "hidden"
+        )
+          setMasked(false);
       }
     };
     inFlight.current = run();
@@ -81,11 +120,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
   useEffect(() => {
     const revalidate = () => {
+      active.current = true;
       void refresh();
     };
+    const hide = () => {
+      active.current = false;
+      ++generation.current;
+      setMasked(true);
+    };
     const visible = () => {
-      if (document.visibilityState === "visible") void refresh();
-      else setMasked(true);
+      if (document.visibilityState === "visible") revalidate();
+      else hide();
     };
     const notifications =
       typeof BroadcastChannel === "undefined"
@@ -94,7 +139,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     channel.current = notifications;
     if (notifications)
       notifications.onmessage = (event) => {
-        if (event.data === "session-changed") void refresh();
+        if (event.data === "session-changed") revalidate();
+        else if (event.data === "logout-started") {
+          active.current = false;
+          if (expiryTimer.current) clearTimeout(expiryTimer.current);
+          ++generation.current;
+          setSession(null);
+          setMasked(true);
+        }
       };
     const expired = () => {
       setSession(null);
@@ -102,19 +154,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener(sessionInvalidatedEvent, expired);
     window.addEventListener("pageshow", revalidate);
+    window.addEventListener("pagehide", hide);
     document.addEventListener("visibilitychange", visible);
     return () => {
       invalidatePending();
+      if (expiryTimer.current) clearTimeout(expiryTimer.current);
       notifications?.close();
       channel.current = null;
       window.removeEventListener(sessionInvalidatedEvent, expired);
       window.removeEventListener("pageshow", revalidate);
+      window.removeEventListener("pagehide", hide);
       document.removeEventListener("visibilitychange", visible);
     };
   }, [refresh, invalidatePending]);
 
   return (
-    <AuthContext.Provider value={{ session, masked, refresh }}>
+    <AuthContext.Provider value={{ session, masked, refresh, beginLogout }}>
       <div key={session?.authenticated ? session.sessionEpoch : "anonymous"}>
         {children}
       </div>

@@ -71,20 +71,25 @@ services:
       Browser__ClientId: aliss-portal-bff
       Browser__ClientSecret: ${ALISS_PORTAL_BFF_CLIENT_SECRET:?set ALISS_PORTAL_BFF_CLIENT_SECRET in deploy/local/.env}
       Browser__CursorKey: ${ALISS_CURSOR_KEY:?set ALISS_CURSOR_KEY in deploy/local/.env}
+      Imaging__Origin: http://orthanc:8042
+      Imaging__Username: aliss
+      Imaging__Password: ${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}
     depends_on:
       migrate: { condition: service_completed_successfully }
+      migrate-imaging: { condition: service_completed_successfully }
+      orthanc: { condition: service_started }
       keycloak: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [edge, aliss]
+    networks: [edge, aliss, imaging]
 
   portal:
     build:
-      context: ../../apps/portal-web
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: apps/portal-web/Dockerfile
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -94,9 +99,83 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [edge]
 
+  orthanc:
+    image: orthancteam/orthanc:26.9.0@sha256:1ca07ad4a70f67f815e55a558e76718d572ed9d0571268a3fbc1516a9155c5ca
+    environment:
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      GDCM_PLUGIN_ENABLED: "false"
+      ORTHANC_EXPLORER_2_ENABLED: "false"
+      ORTHANC__NAME: AlissSynthetic
+      ORTHANC__DICOM_SERVER_ENABLED: "false"
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"aliss":"${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}"}'
+      ORTHANC__HTTP_DESCRIBE_ERRORS: "false"
+      ORTHANC__HTTP_VERBOSE: "false"
+      ORTHANC__LOG_EXPORTS: "false"
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      ORTHANC__DICOM_WEB__ROOT: /dicom-web/
+      ORTHANC__DICOM_WEB__ENABLE_WADO: "false"
+    volumes:
+      - aliss-synthetic-archive:/var/lib/orthanc/db
+    networks: [imaging]
+    security_opt: ["no-new-privileges:true"]
+
+  migrate-imaging:
+    image: postgres:16.8-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aliss
+      PGUSER: aliss_app
+      PGPASSWORD: ${ALISS_DB_PASSWORD:?set ALISS_DB_PASSWORD in deploy/local/.env}
+    command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/003_synthetic_imaging.sql"]
+    volumes:
+      - ./postgres/003_synthetic_imaging.sql:/migrations/003_synthetic_imaging.sql:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [aliss]
+    restart: "no"
+
+  seed-imaging:
+    image: python:3.13.12-alpine3.23@sha256:bb1f2fdb1065c85468775c9d680dcd344f6442a2d1181ef7916b60a623f11d40
+    environment:
+      ORTHANC_USERNAME: aliss
+      ORTHANC_PASSWORD: ${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "/workspace/scripts/imaging/seed.py", "--sql-output", "/seed/catalog.sql"]
+    volumes:
+      - ../../scripts/imaging:/workspace/scripts/imaging:ro
+      - ../../fixtures/xray/synthetic:/workspace/fixtures/xray/synthetic:ro
+      - aliss-synthetic-seed:/seed
+    depends_on:
+      orthanc: { condition: service_started }
+    networks: [imaging]
+    restart: "no"
+    profiles: [seed]
+
+  publish-imaging:
+    image: postgres:16.8-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aliss
+      PGUSER: aliss_app
+      PGPASSWORD: ${ALISS_DB_PASSWORD:?set ALISS_DB_PASSWORD in deploy/local/.env}
+    command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/seed/catalog.sql"]
+    volumes:
+      - aliss-synthetic-seed:/seed:ro
+    depends_on:
+      migrate-imaging: { condition: service_completed_successfully }
+      seed-imaging: { condition: service_completed_successfully }
+    networks: [aliss]
+    restart: "no"
+    profiles: [seed]
+
 volumes:
   aliss-postgres: {}
+  aliss-synthetic-archive: {}
+  aliss-synthetic-seed: {}
 
 networks:
   edge: {}
   aliss: { internal: true }
+  imaging: { internal: true }

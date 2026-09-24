@@ -21,7 +21,9 @@ open Microsoft.IdentityModel.Protocols.OpenIdConnect
 open Microsoft.IdentityModel.Tokens
 open Npgsql
 
-type CreateCaseDto = { studyUid: string }
+type CreateCaseDto = { studyUid: string; demoStudyId: string }
+exception CatalogUnavailable
+
 type AssignDto = { radiologistSubjectId: string }
 
 module Program =
@@ -115,16 +117,30 @@ module Program =
     | Ok actor ->
       match tryReadJson<CreateCaseDto> ctx with
       | None -> problem 400 "invalid-request" ctx
-      | Some dto when not (Domain.validateStudyUid dto.studyUid) -> problem 400 "invalid-study-uid" ctx
+      | Some dto when Domain.caseStudySource isBff dto.studyUid dto.demoStudyId |> Result.isError ->
+        let code = match Domain.caseStudySource isBff dto.studyUid dto.demoStudyId with Error value -> value | Ok _ -> "invalid-study-source"
+        problem 400 code ctx
       | Some dto ->
         try
           use connection = openConn config
           use transaction = connection.BeginTransaction()
+          let mutable studyUid = dto.studyUid
+          let mutable catalogId: Guid option = None
+          if not (String.IsNullOrEmpty dto.demoStudyId) then
+            let id = Guid.Parse dto.demoStudyId
+            use catalog = new NpgsqlCommand("select study_uid from demo_studies where catalog_id=@id and clinic_id=@clinic and ready for share", connection, transaction)
+            catalog.Parameters.AddWithValue("id", id) |> ignore
+            catalog.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+            let resolved = catalog.ExecuteScalar()
+            if isNull resolved then raise CatalogUnavailable
+            studyUid <- string resolved
+            catalogId <- Some id
           let caseId = Guid.NewGuid()
-          use command = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,state,created_by_subject_id,version) values (@id,@clinic,@uid,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", connection, transaction)
+          use command = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,demo_study_id,state,created_by_subject_id,version) values (@id,@clinic,@uid,@catalog,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", connection, transaction)
+          command.Parameters.Add("catalog", NpgsqlTypes.NpgsqlDbType.Uuid).Value <- match catalogId with Some id -> box id | None -> box DBNull.Value
           command.Parameters.AddWithValue("id", caseId) |> ignore
           command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
-          command.Parameters.AddWithValue("uid", dto.studyUid) |> ignore
+          command.Parameters.AddWithValue("uid", studyUid) |> ignore
           command.Parameters.AddWithValue("creator", actor.Subject) |> ignore
           if command.ExecuteNonQuery() = 0 then
             transaction.Rollback()
@@ -133,7 +149,49 @@ module Program =
             addAudit transaction actor.Clinic caseId actor.Subject "case.created" "success" 1L ctx.TraceIdentifier
             transaction.Commit()
             Results.Created($"/bff/cases/{caseId}", {| caseId = caseId; state = "AwaitingAssignment"; version = 1L |}) :> IResult
-        with _ -> problem 503 "persistence-unavailable" ctx
+        with
+        | CatalogUnavailable -> problem 404 "not-found" ctx
+        | _ -> problem 503 "persistence-unavailable" ctx
+
+  let caseImages (config: IConfiguration) sessionActive (caseId: Guid) (ctx: HttpContext) =
+    task {
+      match authenticate portalScheme ctx with
+      | Error _ -> return problem 401 "session-expired" ctx
+      | Ok actor ->
+        try
+          use cancellation = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted)
+          cancellation.CancelAfter(TimeSpan.FromSeconds 5.)
+          use connection = new NpgsqlConnection(config.GetConnectionString "cases")
+          do! connection.OpenAsync cancellation.Token
+          use command = new NpgsqlCommand("select d.study_uid from cases c join demo_studies d on d.catalog_id=c.demo_study_id and d.clinic_id=c.clinic_id and d.study_uid=c.study_uid where c.case_id=@id and c.clinic_id=@clinic and c.state='assigned' and c.assigned_radiologist_subject_id=@actor and d.ready", connection)
+          command.CommandTimeout <- 3
+          command.Parameters.AddWithValue("id", caseId) |> ignore
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("actor", actor.Subject) |> ignore
+          let! study = command.ExecuteScalarAsync cancellation.Token
+          let allowed = actor.Role = Radiologist && not (isNull study)
+          let! audited = Imaging.auditDecision connection actor caseId Imaging.Metadata allowed cancellation.Token
+          if not allowed then return problem 404 "not-found" ctx
+          elif not audited then return problem 503 "image-audit-unavailable" ctx
+          elif not (sessionActive ctx) then return problem 401 "session-expired" ctx
+          else return Results.Ok({| studyUid = string study |})
+        with _ -> return problem 503 "persistence-unavailable" ctx
+    }
+
+  let demoStudies config (ctx: HttpContext) =
+    match authenticate portalScheme ctx with
+    | Error _ -> problem 401 "session-expired" ctx
+    | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      try
+        use connection = openConn config
+        use command = new NpgsqlCommand("select catalog_id,display_label from demo_studies d where clinic_id=@clinic and ready and not exists(select 1 from cases c where c.clinic_id=d.clinic_id and c.study_uid=d.study_uid) order by catalog_id limit 64", connection)
+        command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+        use reader = command.ExecuteReader()
+        let rows = ResizeArray<_>()
+        while reader.Read() do rows.Add({| demoStudyId = reader.GetGuid 0; label = reader.GetString 1 |})
+        Results.Ok({| items = rows.ToArray() |})
+      with _ -> problem 503 "persistence-unavailable" ctx
 
   let awaitingCases config codec scheme (ctx: HttpContext) =
     match authenticate scheme ctx with
@@ -446,7 +504,7 @@ module Program =
       match authenticate portalScheme ctx with
       | Ok actor ->
         let role, landing = match actor.Role with | ClinicUser -> "clinic-user", "/create" | Dispatcher -> "dispatcher", "/dispatch" | Radiologist -> "radiologist", "/assigned" | Administrator -> "administrator", "/no-workflow"
-        Results.Ok({| authenticated = true; role = role; sessionEpoch = ctx.User.FindFirstValue "session_epoch"; antiforgeryToken = tokens.RequestToken; landingRoute = landing |}) :> IResult
+        Results.Ok({| authenticated = true; role = role; sessionEpoch = ctx.User.FindFirstValue "session_epoch"; expiresInSeconds = (ticketStore.RemainingForEpoch(ctx.User.FindFirstValue "session_epoch") |> Option.map (fun remaining -> max 0 (int (Math.Floor remaining.TotalSeconds))) |> Option.defaultValue 0); antiforgeryToken = tokens.RequestToken; landingRoute = landing |}) :> IResult
       | Error _ -> Results.Ok({| authenticated = false; role = ""; sessionEpoch = ""; antiforgeryToken = tokens.RequestToken; landingRoute = "/" |}) :> IResult)) |> ignore
 
     app.MapPost("/auth/login", Func<HttpContext, IResult>(fun ctx ->
@@ -485,6 +543,14 @@ module Program =
     app.MapGet("/api/cases/assigned-to-me", Func<HttpContext, IResult>(assignedCases app.Configuration cursorCodec bearerScheme)) |> ignore
     app.MapPut("/api/cases/{caseId:guid}/assignment", Func<HttpContext, Guid, IResult>(fun ctx caseId -> assignCase app.Configuration bearerScheme antiforgery false caseId ctx)) |> ignore
     app.MapGet("/api/cases/{caseId:guid}", Func<HttpContext, Guid, IResult>(fun ctx caseId -> caseDetail app.Configuration bearerScheme caseId ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies", Func<HttpContext, Guid, Task<IResult>>(fun ctx caseId ->
+      match Imaging.tryStudyLookup ctx.Request.Query with
+      | None -> Task.FromResult(problem 404 "not-found" ctx)
+      | Some study -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study Imaging.StudyLookup ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies/{study}/metadata", Func<HttpContext, Guid, string, Task<IResult>>(fun ctx caseId study -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study Imaging.Metadata ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies/{study}/series/{series}/instances/{instance}/frames/{frame}", Func<HttpContext, Guid, string, string, string, string, Task<IResult>>(fun ctx caseId study series instance frame -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study (Imaging.Frame(series,instance,frame)) ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/images", Func<HttpContext, Guid, Task<IResult>>(fun ctx caseId -> caseImages app.Configuration (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId ctx)) |> ignore
+    app.MapGet("/bff/demo-studies", Func<HttpContext, IResult>(demoStudies app.Configuration)) |> ignore
     app.MapPost("/bff/cases", Func<HttpContext, IResult>(createCase app.Configuration portalScheme antiforgery true)) |> ignore
     app.MapGet("/bff/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec portalScheme)) |> ignore
     app.MapGet("/bff/assignment-targets", Func<HttpContext, IResult>(assignmentTargets app.Configuration cursorCodec portalScheme)) |> ignore

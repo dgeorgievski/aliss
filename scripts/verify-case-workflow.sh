@@ -11,7 +11,7 @@ set -a
 set +a
 : "${ALISS_DEMO_PASSWORD:?set in deploy/local/.env}"
 
-compose() { docker compose --env-file deploy/local/.env -f deploy/local/compose.yml "$@"; }
+compose() { ./scripts/compose-local.sh "$@"; }
 token() {
   curl --noproxy '*' -fsS \
     -d client_id=aliss-case-api \

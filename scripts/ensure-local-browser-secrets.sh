@@ -17,5 +17,6 @@ append_secret_if_missing() {
 
 append_secret_if_missing ALISS_PORTAL_BFF_CLIENT_SECRET
 append_secret_if_missing ALISS_CURSOR_KEY
+append_secret_if_missing ALISS_ORTHANC_PASSWORD
 chmod 600 "$env_file"
 echo "local-browser-secrets-ready"

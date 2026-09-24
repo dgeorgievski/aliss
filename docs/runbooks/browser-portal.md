@@ -80,7 +80,9 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml down --volumes
 ```
 
-The second command deletes only the Compose-managed named PostgreSQL volume.
+The second command deletes all Compose-managed named volumes, including PostgreSQL,
+the synthetic archive and seed artifacts. It removes predecessor case/audit data.
+Prefer normal `down`; see [synthetic viewing](synthetic-viewing.md) for coordinated reset guidance.
 
 ## Retained Vite development profile
 
@@ -88,6 +90,10 @@ Use only one active portal Origin per API process. Stop test runs before switchi
 restart the API and use a fresh browser context. The optional Vite process binds
 only `127.0.0.1:5173`; it is not another Compose publication. HMR is disabled to
 retain strict script CSP; refresh the page manually after source edits.
+
+Image viewing is supported only in the default Compose profile. Vite case detail
+shows guidance instead of an Open images action. Switch back to the default
+profile using the commands below, then follow [synthetic viewing](synthetic-viewing.md).
 
 ```sh
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml -f deploy/local/compose.vite.yml up -d --no-deps api

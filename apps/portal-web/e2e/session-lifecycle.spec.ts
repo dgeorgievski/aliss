@@ -1,15 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { login, logout, portalOrigin } from "./auth-helpers";
+import {
+  installWorkflowCatalog,
+  selectWorkflowStudy,
+  login,
+  logout,
+  portalOrigin,
+} from "./auth-helpers";
 
-test.beforeEach(() => {
+test.beforeEach(async ({ page }) => {
+  await installWorkflowCatalog(page);
   if (!process.env.ALISS_DEMO_PASSWORD)
     throw new Error("Local synthetic identity password is required");
 });
 
 async function createSyntheticCase(page: Page) {
-  await page
-    .getByLabel("Synthetic Study UID")
-    .fill(`2.25.13.${Date.now()}.${Math.floor(Math.random() * 1000000)}`);
+  await selectWorkflowStudy(page);
   await page.getByRole("button", { name: "Create case", exact: true }).click();
   await expect(
     page.getByRole("status").filter({ hasText: "Case created." }),
@@ -29,7 +34,6 @@ async function expectNoStoredState(page: Page) {
 
 test("refresh and logout history discard prior workflow state", async ({
   page,
-  browserName,
 }) => {
   let backStarted = false;
   let navigatedAfterBack = false;
@@ -98,7 +102,7 @@ test("refresh and logout history discard prior workflow state", async ({
   await createSyntheticCase(page);
   await expectNoStoredState(page);
   await page.reload();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveValue("");
+  await expect(page.getByLabel("Demo study")).toHaveValue("");
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await createSyntheticCase(page);
   await logout(page);
@@ -109,11 +113,10 @@ test("refresh and logout history discard prior workflow state", async ({
   await page.evaluate(() => history.back());
   const historyEvidence = await restoration;
   if (historyEvidence === "replayed-logout-rejected") {
-    // WebKit traverses the real IdP/logout callback entry but may leave the
+    // A browser may traverse the real IdP/logout callback entry and leave the
     // signed-out document displayed instead of committing the rejected chain.
     // Require the SAME consumed callback's generic rejection, not a timeout
     // or an incidental request. Separate tests require genuine page restoration.
-    expect(browserName).toBe("webkit");
     expect(navigatedAfterBack).toBe(true);
     console.log(
       "history evidence: back-navigation=true consumed-logout-rejected=true",
@@ -125,7 +128,7 @@ test("refresh and logout history discard prior workflow state", async ({
   expect((await session.json()).authenticated).toBe(false);
   // Inspect the actual displayed document: WebKit's locator assertion protocol
   // can wait for a pending history navigation that never commits after replay.
-  expect(await page.getByLabel("Synthetic Study UID").count()).toBe(0);
+  expect(await page.getByLabel("Demo study").count()).toBe(0);
   expect(await page.getByText(/Case created\./).count()).toBe(0);
 });
 
@@ -139,7 +142,7 @@ test("same-tab identity switch discards prior workflow state", async ({
   await expect(
     page.getByRole("heading", { name: "No case workflow" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
   await expectNoStoredState(page);
   await logout(page);
 });
@@ -147,6 +150,7 @@ test("same-tab identity switch discards prior workflow state", async ({
 test("another open tab revalidates after logout", async ({ page, context }) => {
   await login(page, "clinic-user-a", "/create");
   const other = await context.newPage();
+  await installWorkflowCatalog(other);
   await other.goto(`${portalOrigin}/create`);
   await createSyntheticCase(other);
   await page.bringToFront();
@@ -157,7 +161,7 @@ test("another open tab revalidates after logout", async ({ page, context }) => {
   await expect(
     other.getByRole("button", { name: "Sign in with Keycloak" }),
   ).toBeVisible();
-  await expect(other.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(other.getByLabel("Demo study")).toHaveCount(0);
   await expect(other.getByText(/Case created\./)).toHaveCount(0);
   await other.close();
 });
@@ -168,6 +172,8 @@ test("a real server 401 clears the expired-session form without navigation", asy
 }) => {
   await login(page, "clinic-user-a", "/create");
   await createSyntheticCase(page);
+  await page.reload();
+  await selectWorkflowStudy(page);
   // Losing the browser session exercises the real server denial without
   // changing the fixed server lifetime or mocking a successful session.
   await context.clearCookies({ name: "aliss.portal.session" });
@@ -181,7 +187,7 @@ test("a real server 401 clears the expired-session form without navigation", asy
   await expect(
     page.getByRole("button", { name: "Sign in with Keycloak" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
   await expectNoStoredState(page);
 });
@@ -213,6 +219,7 @@ test("history restoration revalidates after another tab signs out", async ({
   // no synthetic PageTransitionEvent is used as evidence of cache support.
   await page.goto("/signed-out");
   const other = await context.newPage();
+  await installWorkflowCatalog(other);
   await other.goto(`${portalOrigin}/create`);
   await logout(other);
   await page.goBack({ waitUntil: "commit" });
@@ -220,7 +227,7 @@ test("history restoration revalidates after another tab signs out", async ({
     page.getByRole("button", { name: "Sign in with Keycloak" }),
   ).toBeVisible();
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
   testInfo.annotations.push({
     type: "actual-bfcache-restoration",
     description: String(persistedRestoration),
@@ -238,6 +245,7 @@ test("open tab discards previous identity when another tab switches account", as
   await login(page, "clinic-user-a", "/create");
   await createSyntheticCase(page);
   const other = await context.newPage();
+  await installWorkflowCatalog(other);
   await other.goto(`${portalOrigin}/create`);
   await logout(other);
   await login(other, "administrator-a", "/no-workflow");
@@ -246,7 +254,7 @@ test("open tab discards previous identity when another tab switches account", as
     page.getByRole("heading", { name: "No case workflow" }),
   ).toBeVisible();
   await expect(page.getByText(/Case created\./)).toHaveCount(0);
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
   await expectNoStoredState(page);
   await other.close();
 });

@@ -64,3 +64,28 @@ test("assignment sends the exact list version and does not retry", async () => {
     }),
   });
 });
+
+test.each([undefined, 0, -1, "300", null, 86401])(
+  "rejects invalid fixed expiry %s",
+  async (expiresInSeconds) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              role: "radiologist",
+              sessionEpoch: "epoch",
+              landingRoute: "/assigned",
+              antiforgeryToken: "token",
+              expiresInSeconds,
+            }),
+          ),
+      ),
+    );
+    await expect(getSession()).rejects.toMatchObject({
+      code: "malformed-response",
+    });
+  },
+);

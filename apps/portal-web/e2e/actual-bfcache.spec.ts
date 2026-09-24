@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./auth-helpers";
+import {
+  installWorkflowCatalog,
+  selectWorkflowStudy,
+  login,
+} from "./auth-helpers";
 
 // Playwright disables Chromium BFCache by default. Omit only that test-runner
 // default; do not change portal security headers or browser security controls.
@@ -26,14 +30,15 @@ test("actual history cache restoration revalidates the authenticated form", asyn
       ).recordActualCacheRestore(event.persisted);
     });
   });
+  await installWorkflowCatalog(page);
   await login(page, "clinic-user-a", "/create");
-  await page.getByLabel("Synthetic Study UID").fill("2.25.13.903");
+  await selectWorkflowStudy(page);
   await page.goto("/signed-out");
   await page.goBack({ waitUntil: "commit" });
   await expect(
     page.getByRole("heading", { name: "Create a synthetic case" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveValue("");
+  await expect(page.getByLabel("Demo study")).toHaveValue("");
   testInfo.annotations.push({
     type: "actual-bfcache-restoration",
     description: String(persisted),

@@ -21,6 +21,10 @@ export default class SanitizedReporter implements Reporter {
       `${test.parent.project()?.name ?? "browser"}: ${test.title}: ${result.status}`,
     );
     for (const error of result.errors) {
+      if (error.message?.includes("Download is starting"))
+        console.log("navigation-download-content-type");
+      if (error.message?.includes("Executable doesn"))
+        console.log("browser-executable-missing");
       // Source line numbers help local diagnosis without disclosing any runtime data.
       if (error.location)
         console.log(`failure-source-line: ${error.location.line}`);
@@ -47,6 +51,24 @@ export default class SanitizedReporter implements Reporter {
   onStdOut(chunk: string | Buffer) {
     const value = chunk.toString().trim();
     if (
+      /^imaging-(tools image-count2=true orientation=true navigation=true zoom=true pan=true windowlevel=true|lifecycle (logout-start-clears=true later-request401=true|account-switch-denied=true direct-child-guard=true|history-restored=fresh-runtime))$/.test(
+        value,
+      ) ||
+      /^viewer-csp [a-z-]+ blocked=[a-z-]+$/.test(value) ||
+      /^imaging-expiry (started=true real-ticket=true|cleared=true subsequent-request401=true)$/.test(
+        value,
+      ) ||
+      /^imaging-options [a-zA-Z0-9=;,]+$/.test(value) ||
+      /^imaging-shape [a-zA-Z0-9/:-]+ keys=[a-zA-Z0-9,]*$/.test(value) ||
+      /^viewer-state [a-zA-Z0-9{}:,"/._-]+$/.test(value) ||
+      /^viewer-wrapper frames=\d+ cleared=\d+$/.test(value) ||
+      /^viewer-(?:error-kind (chunk|undefined|guard|other)|console-kind (csp|missing|other)|resource-failure status=\d{3})$/.test(
+        value,
+      ) ||
+      /^imaging-operation (metadata|frame|other) status=\d{3}$/.test(value) ||
+      /^(viewer-page-error|viewer-console-error)$/.test(value) ||
+      value ===
+        "feasibility rendered=true authorized-metadata=true authorized-pixels=true" ||
       /^history evidence: restored-persisted=(true|false) prior-user-content-cleared=true$/.test(
         value,
       ) ||

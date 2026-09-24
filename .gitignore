@@ -54,3 +54,4 @@ tmp/
 *.dump
 *.sql.gz
 docs/plans/~$*
+data/

@@ -45,7 +45,7 @@ function Guard({
 }
 
 function Shell() {
-  const { session, masked } = useAuth();
+  const { session, masked, beginLogout } = useAuth();
   if (masked || !session)
     return (
       <main>
@@ -69,7 +69,22 @@ function Shell() {
                 <NavLink to="/assigned">Assigned cases</NavLink>
               )}
             </nav>
-            <form method="post" action="/auth/logout">
+            <form
+              method="post"
+              action="/auth/logout"
+              onSubmit={(event) => {
+                event.preventDefault();
+                // Firefox defers native submission. Keep the submitting form
+                // connected outside React's protected subtree until navigation.
+                const submission = event.currentTarget.cloneNode(
+                  true,
+                ) as HTMLFormElement;
+                submission.hidden = true;
+                document.body.append(submission);
+                beginLogout();
+                submission.submit();
+              }}
+            >
               <input
                 type="hidden"
                 name="__RequestVerificationToken"

@@ -1,6 +1,11 @@
 import { hook } from "./lifecycle-hook";
 import { expect, test } from "@playwright/test";
-import { login, portalOrigin } from "./auth-helpers";
+import {
+  installWorkflowCatalog,
+  selectWorkflowStudy,
+  login,
+  portalOrigin,
+} from "./auth-helpers";
 
 // Execute separately with one worker: these hooks intentionally change the
 // local synthetic stack and must never overlap fixed-expiry or other suites.
@@ -11,9 +16,10 @@ test("API restart invalidates server ticket and pending genuine callback", async
 }) => {
   test.setTimeout(150_000); // Includes the explicitly coordinated service restart.
   console.log("infra phase: login-start");
+  await installWorkflowCatalog(page);
   await login(page, "clinic-user-a", "/create");
   console.log("infra phase: login-complete");
-  await page.getByLabel("Synthetic Study UID").fill("2.25.13.901");
+  await selectWorkflowStudy(page);
   const pending = await browser.newContext();
   try {
     const password = process.env.ALISS_DEMO_PASSWORD;
@@ -81,7 +87,7 @@ test("API restart invalidates server ticket and pending genuine callback", async
   await expect(
     page.getByRole("button", { name: "Sign in with Keycloak" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
 });
 
 test("unavailable IdP logout revokes locally and next login requires interaction", async ({
@@ -90,6 +96,7 @@ test("unavailable IdP logout revokes locally and next login requires interaction
 }) => {
   test.setTimeout(180_000); // Includes stopping and restoring the IdP.
   console.log("infra phase: login-start");
+  await installWorkflowCatalog(page);
   await login(page, "clinic-user-a", "/create");
   console.log("infra phase: login-complete");
   const survivingIdpSession = (
@@ -133,5 +140,5 @@ test("unavailable IdP logout revokes locally and next login requires interaction
   await expect(
     page.getByRole("heading", { name: "No case workflow" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Synthetic Study UID")).toHaveCount(0);
+  await expect(page.getByLabel("Demo study")).toHaveCount(0);
 });
