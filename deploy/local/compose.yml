@@ -146,6 +146,7 @@ services:
     volumes:
       - ../../scripts/imaging:/workspace/scripts/imaging:ro
       - ../../fixtures/xray/synthetic:/workspace/fixtures/xray/synthetic:ro
+      - ../../fixtures/xray/public-radiograph:/workspace/fixtures/xray/public-radiograph:ro
       - aliss-synthetic-seed:/seed
     depends_on:
       orthanc: { condition: service_started }

@@ -6,7 +6,8 @@ import struct
 import tempfile
 import unittest
 from generate import generate, dicom, MANIFEST, TRANSFER
-from seed import seed, validate_tags
+from seed import Archive, seed, validate_tags
+from unittest.mock import Mock
 
 
 def tags(data):
@@ -130,6 +131,68 @@ class FixtureTests(unittest.TestCase):
             seed(archive, output, manifest, root)
             self.assertEqual(len(archive.files), 4)
             self.assertTrue(output.exists())
+
+    def test_public_expected_tags_do_not_weaken_synthetic(self):
+        manifest = json.loads((MANIFEST.parent.parent / 'public-radiograph/manifest.json').read_text())
+        study, instance = manifest['studies'][0], manifest['studies'][0]['instances'][0]
+        values = {**manifest['expected_tags'], '0020,000d': study['study_uid'],
+                  '0020,000e': study['series_uid'], '0008,0018': instance['instance_uid'],
+                  '0008,0016': manifest['sop_class_uid']}
+        parsed = {key: {'Value': value} for key, value in values.items()}
+        validate_tags(parsed, study, instance, manifest)
+        for tag in ('0028,0004', '0028,0010', '0028,0101', '0028,1050'):
+            changed = {**parsed, tag: {'Value': 'wrong'}}
+            with self.assertRaises(ValueError):
+                validate_tags(changed, study, instance, manifest)
+        synthetic = json.loads(MANIFEST.read_text())
+        with self.assertRaises(ValueError):
+            validate_tags(parsed, synthetic['studies'][0], synthetic['studies'][0]['instances'][0], synthetic)
+
+    def test_response_bounds_keep_json_small_and_allow_reviewed_raw(self):
+        archive = Archive.__new__(Archive)
+        archive.origin, archive.auth = 'http://orthanc:8042', 'test'
+        for raw, size, accepted in [(False, 2*1024*1024+1, False),
+                                    (True, 7534000, True),
+                                    (True, 8*1024*1024+1, False)]:
+            response = Mock()
+            response.read.return_value = b'x' * size
+            context = Mock()
+            context.__enter__ = Mock(return_value=response)
+            context.__exit__ = Mock(return_value=False)
+            archive.opener = Mock()
+            archive.opener.open.return_value = context
+            if accepted:
+                self.assertEqual(len(archive.request('/instances/test/file', raw=raw)), size)
+            else:
+                with self.assertRaises(ValueError):
+                    archive.request('/test', raw=raw)
+
+    def test_separate_invocations_never_consume_each_others_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = generate(root)
+            first, second = root / 'first.sql', root / 'second.sql'
+            archive = FakeArchive()
+            seed(archive, first, manifest, root)
+            verified = first.read_bytes()
+            second.write_text('stale')
+            archive.corrupt = True
+            with self.assertRaises(ValueError):
+                seed(archive, second, manifest, root)
+            self.assertFalse(second.exists())
+            self.assertEqual(first.read_bytes(), verified)
+
+    def test_manifest_instance_count_controls_sql(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = generate(root)
+            for study in manifest['studies']:
+                study['instances'] = study['instances'][:1]
+                study['instance_count'] = 1
+            output = root / 'catalog.sql'
+            seed(FakeArchive(), output, manifest, root)
+            self.assertIn(') <> 1 OR EXISTS', output.read_text())
+            self.assertNotIn(') <> 2 OR EXISTS', output.read_text())
 
     def test_private_and_substituted_tags_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -36,7 +36,7 @@ test("actual history cache restoration revalidates the authenticated form", asyn
   await page.goto("/signed-out");
   await page.goBack({ waitUntil: "commit" });
   await expect(
-    page.getByRole("heading", { name: "Create a synthetic case" }),
+    page.getByRole("heading", { name: "Create a demo case" }),
   ).toBeVisible();
   await expect(page.getByLabel("Demo study")).toHaveValue("");
   testInfo.annotations.push({

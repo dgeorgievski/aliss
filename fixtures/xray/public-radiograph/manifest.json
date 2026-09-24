@@ -1,0 +1,44 @@
+{
+  "format_version": 1,
+  "preparation_version": 1,
+  "source_sha256": "421e44fded1054b19be582688b7359a39b33d59fc6fbb630c9e9dd45e0ef1c7d",
+  "source_doi": "10.7937/tcia.2020.py71-5978",
+  "license": "CC-BY-4.0",
+  "provenance": "TCIA COVID-19-AR public-dataset radiograph with demo metadata; see ATTRIBUTION.md. Not a synthetic image or de-identification certification.",
+  "sop_class_uid": "1.2.840.10008.5.1.4.1.1.1",
+  "transfer_syntax_uid": "1.2.840.10008.1.2",
+  "expected_tags": {
+    "0008,0060": "CR",
+    "0028,0004": "MONOCHROME1",
+    "0028,0010": "2140",
+    "0028,0011": "1760",
+    "0028,0100": "16",
+    "0028,0101": "10",
+    "0028,0102": "9",
+    "0028,0103": "0",
+    "0028,1050": "511",
+    "0028,1051": "1023",
+    "0028,1052": "0",
+    "0028,1053": "1"
+  },
+  "studies": [
+    {
+      "catalog_id": "19000000-0000-0000-0000-000000000001",
+      "clinic_id": "clinic-a",
+      "display_label": "Public dataset radiograph with demo metadata",
+      "study_uid": "2.25.291583903376135224949775134571950223705",
+      "series_uid": "2.25.167576970308376437979410430736207685287",
+      "study_count": 1,
+      "series_count": 1,
+      "instance_count": 1,
+      "instances": [
+        {
+          "file": "radiograph.dcm",
+          "instance_uid": "2.25.199187487272074958434438952514698783902",
+          "sha256": "006138f6c65096ae74517716f9ca4dc1b68bd9c1b2f98d1a806dc737bf1b0931",
+          "frame_count": 1
+        }
+      ]
+    }
+  ]
+}

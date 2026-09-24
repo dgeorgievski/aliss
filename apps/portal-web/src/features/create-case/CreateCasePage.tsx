@@ -59,7 +59,7 @@ export function CreateCasePage() {
   };
   return (
     <section>
-      <h1>Create a synthetic case</h1>
+      <h1>Create a demo case</h1>
       {loading && <p role="status">Loading demo studies…</p>}
       {!loading && !error && studies.length === 0 && (
         <p>
@@ -80,7 +80,7 @@ export function CreateCasePage() {
           required
           disabled={loading || busy}
         >
-          <option value="">Select a synthetic study</option>
+          <option value="">Select a demo study</option>
           {studies.map((study) => (
             <option key={study.demoStudyId} value={study.demoStudyId}>
               {study.label}

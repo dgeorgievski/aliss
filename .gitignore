@@ -55,3 +55,7 @@ tmp/
 *.sql.gz
 docs/plans/~$*
 data/
+
+# Python preparation/test caches
+__pycache__/
+*.pyc
