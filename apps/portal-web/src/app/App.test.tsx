@@ -35,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 test("anonymous portal offers Keycloak sign in without a password field", async () => {
@@ -388,33 +389,51 @@ test("catalog failure prevents case creation and displays a safe error", async (
   expect(screen.getByRole("button", { name: "Create case" })).toBeDisabled();
 });
 
-test("assigned detail launches the guarded viewer using only the case ID", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async (path: string) =>
-        new Response(
-          JSON.stringify(
-            path === "/auth/session"
-              ? {
-                  ...clinicSession,
-                  role: "radiologist",
-                  landingRoute: "/assigned",
-                }
-              : { caseId: "opaque-case", state: "Assigned", version: 2 },
+test.each([false, true])(
+  "assigned detail offers only the supported viewing action (development=%s)",
+  async (development) => {
+    vi.stubEnv("DEV", development);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (path: string) =>
+          new Response(
+            JSON.stringify(
+              path === "/auth/session"
+                ? {
+                    ...clinicSession,
+                    role: "radiologist",
+                    landingRoute: "/assigned",
+                  }
+                : { caseId: "opaque-case", state: "Assigned", version: 2 },
+            ),
           ),
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/cases/opaque-case"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByText("opaque-case");
+    if (development) {
+      expect(
+        screen.queryByRole("link", { name: "Open images" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Image viewing is available in the default Compose portal/,
         ),
-    ),
-  );
-  render(
-    <MemoryRouter initialEntries={["/cases/opaque-case"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  expect(
-    await screen.findByRole("link", { name: "Open images" }),
-  ).toHaveAttribute("href", "/images?case=opaque-case");
-});
+      ).toBeVisible();
+    } else {
+      expect(screen.getByRole("link", { name: "Open images" })).toHaveAttribute(
+        "href",
+        "/images?case=opaque-case",
+      );
+      expect(screen.queryByText(/switch profiles/)).not.toBeInTheDocument();
+    }
+  },
+);
 
 test("idle fixed expiry clears content and cannot be extended by refresh", async () => {
   vi.useFakeTimers();

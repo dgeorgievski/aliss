@@ -91,6 +91,10 @@ restart the API and use a fresh browser context. The optional Vite process binds
 only `127.0.0.1:5173`; it is not another Compose publication. HMR is disabled to
 retain strict script CSP; refresh the page manually after source edits.
 
+Image viewing is supported only in the default Compose profile. Vite case detail
+shows guidance instead of an Open images action. Switch back to the default
+profile using the commands below, then follow [synthetic viewing](synthetic-viewing.md).
+
 ```sh
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yml -f deploy/local/compose.vite.yml up -d --no-deps api
 npm run dev --prefix apps/portal-web

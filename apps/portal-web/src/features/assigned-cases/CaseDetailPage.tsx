@@ -36,11 +36,17 @@ export function CaseDetailPage() {
             <dt>Version</dt>
             <dd>{item.version}</dd>
           </dl>
-          {item.state === "Assigned" && (
-            <a href={`/images?case=${encodeURIComponent(item.caseId)}`}>
-              Open images
-            </a>
-          )}
+          {item.state === "Assigned" &&
+            (import.meta.env.DEV ? (
+              <p>
+                Image viewing is available in the default Compose portal. Follow
+                the synthetic viewing runbook to switch profiles.
+              </p>
+            ) : (
+              <a href={`/images?case=${encodeURIComponent(item.caseId)}`}>
+                Open images
+              </a>
+            ))}
         </>
       )}
     </section>
