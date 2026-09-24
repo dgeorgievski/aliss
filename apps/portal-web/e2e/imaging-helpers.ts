@@ -6,9 +6,13 @@ import {
 } from "@playwright/test";
 import { login, logout, revealCase } from "./auth-helpers";
 
-export async function prepareImagingCase(page: Page): Promise<string> {
+export async function prepareImagingCase(
+  page: Page,
+  catalogId = "18000000-0000-0000-0000-000000000001",
+  studyUid = "1.2.826.0.1.3680043.10.543.18.1",
+): Promise<string> {
   await login(page, "radiologist-a-1", "/assigned");
-  const existing = await page.evaluate(async () => {
+  const existing = await page.evaluate(async (expectedStudy) => {
     const ids: string[] = [];
     let cursor: string | null = null;
     for (let count = 0; count < 64; count++) {
@@ -25,17 +29,17 @@ export async function prepareImagingCase(page: Page): Promise<string> {
       if (!cursor) break;
     }
     for (const id of ids.reverse()) {
-      if ((await fetch(`/bff/cases/${id}/images`)).ok) return id;
+      const response = await fetch(`/bff/cases/${id}/images`);
+      if (response.ok && (await response.json()).studyUid === expectedStudy)
+        return id;
     }
     return null;
-  });
+  }, studyUid);
   if (existing) return existing;
   await logout(page);
   await login(page, "clinic-user-a", "/create");
   await expect(page.getByLabel("Demo study")).toBeEnabled();
-  const options = page.getByLabel("Demo study").locator("option");
-  await expect(options).toHaveCount(2);
-  await page.getByLabel("Demo study").selectOption({ index: 1 });
+  await page.getByLabel("Demo study").selectOption(catalogId);
   await page.getByRole("button", { name: "Create case", exact: true }).click();
   const created = page.getByRole("status").filter({ hasText: "Case created" });
   await expect(created).toBeVisible();

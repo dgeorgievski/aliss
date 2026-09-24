@@ -12,3 +12,13 @@
 .gitignore
 secrets
 **/*.log
+# Local medical imagery must never enter a Docker build context.
+data/
+**/*.dcm
+**/*.dicom
+**/*.ima
+**/*.DCM
+**/*.DICOM
+**/*.IMA
+**/__pycache__
+**/*.pyc

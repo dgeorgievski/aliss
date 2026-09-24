@@ -61,7 +61,7 @@ test("interactive login establishes normalized cookie session", async ({
   const traffic = observeCookieTraffic(page);
   await login(page, "clinic-user-a", "/create");
   await expect(
-    page.getByRole("heading", { name: "Create a synthetic case" }),
+    page.getByRole("heading", { name: "Create a demo case" }),
   ).toBeVisible();
   const session = await page.evaluate(async () => {
     const response = await fetch("/auth/session", { cache: "no-store" });

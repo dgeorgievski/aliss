@@ -21,3 +21,8 @@ run only through the explicit seed command. Archive and Python images use pinned
 manifest digests; actual ARM64 Orthanc 1.13.0 / DICOMweb 1.24 and uncompressed
 Explicit VR Little Endian CR were verified during feasibility. Compressed codecs
 and arbitrary datasets are not supported by that result.
+
+For the explicitly reviewed public-dataset radiograph with demo metadata, use the
+[opt-in preparation/import and demo runbook](../../docs/runbooks/public-radiograph-demo.md).
+Synthetic fixtures remain the default; the public source and derivative stay local
+and are excluded from Git and Docker contexts.
