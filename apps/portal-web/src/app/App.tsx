@@ -1,5 +1,6 @@
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../auth/AuthContext";
+import { UploadStudyPage } from "../features/upload/UploadStudyPage";
 import { CreateCasePage } from "../features/create-case/CreateCasePage";
 import { DispatchPage } from "../features/dispatch/DispatchPage";
 import { AssignedCasesPage } from "../features/assigned-cases/AssignedCasesPage";
@@ -60,7 +61,10 @@ function Shell() {
           <>
             <nav aria-label="Workflow">
               {session.role === "clinic-user" && (
-                <NavLink to="/create">Create case</NavLink>
+                <>
+                  <NavLink to="/upload">Upload study</NavLink>
+                  <NavLink to="/create">Create case</NavLink>
+                </>
               )}
               {session.role === "dispatcher" && (
                 <NavLink to="/dispatch">Dispatch</NavLink>
@@ -97,6 +101,14 @@ function Shell() {
       </header>
       <Routes>
         <Route path="/" element={<Login />} />
+        <Route
+          path="/upload"
+          element={
+            <Guard role="clinic-user">
+              <UploadStudyPage />
+            </Guard>
+          }
+        />
         <Route
           path="/create"
           element={

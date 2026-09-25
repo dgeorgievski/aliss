@@ -23,6 +23,20 @@ export type Page<T> = { items: T[]; nextCursor: string | null };
 
 const knownCodes = new Set([
   "invalid-study-uid",
+  "invalid-dicom",
+  "unsupported-dicom",
+  "upload-limits",
+  "mixed-study",
+  "mixed-studies",
+  "inconsistent-metadata",
+  "duplicate-instance",
+  "upload-interrupted",
+  "upload-unavailable",
+  "duplicate-study",
+  "upload-conflict",
+  "upload-busy",
+  "upload-failed",
+  "upload-not-found",
   "demo-study-not-found",
   "duplicate-case",
   "forbidden",
@@ -171,6 +185,7 @@ async function mutate<T>(
   antiforgeryToken: string,
   guard: (value: unknown) => value is T,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(path, {
     method,
@@ -182,6 +197,7 @@ async function mutate<T>(
       ...headers,
     },
     body: JSON.stringify(body),
+    signal,
   });
   return decode(checkSession(response), guard);
 }
@@ -202,8 +218,11 @@ export const getDemoStudies = (signal?: AbortSignal) =>
     signal,
   );
 
-export const createCase = (demoStudyId: string, token: string) =>
-  mutate("/bff/cases", "POST", { demoStudyId }, token, isCase);
+export const createCase = (
+  demoStudyId: string,
+  token: string,
+  signal?: AbortSignal,
+) => mutate("/bff/cases", "POST", { demoStudyId }, token, isCase, {}, signal);
 
 export async function assignCase(
   caseItem: CaseItem,
@@ -240,4 +259,72 @@ export async function assignCase(
     response.status,
     knownCodes.has(candidate) ? candidate : "service-error",
   );
+}
+
+export type Upload = {
+  uploadId: string;
+  status: "receiving" | "processing" | "ready" | "failed";
+  demoStudyId?: string | null;
+};
+const isUpload = (value: unknown): value is Upload =>
+  isObject(value) &&
+  typeof value.uploadId === "string" &&
+  ["receiving", "processing", "ready", "failed"].includes(
+    String(value.status),
+  ) &&
+  (value.demoStudyId == null || typeof value.demoStudyId === "string") &&
+  (value.status !== "ready" || typeof value.demoStudyId === "string");
+
+export const beginUpload = (token: string, signal?: AbortSignal) =>
+  mutate("/bff/uploads", "POST", {}, token, isUpload, {}, signal);
+export const getUpload = (id: string, signal?: AbortSignal) =>
+  request(`/bff/uploads/${encodeURIComponent(id)}`, isUpload, signal);
+
+export function uploadFiles(
+  id: string,
+  files: File[],
+  token: string,
+  signal: AbortSignal,
+  onProgress: (percent: number) => void,
+  onProcessing: () => void,
+): Promise<Upload> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    const cleanup = () => signal.removeEventListener("abort", abort);
+    xhr.open("POST", `/bff/uploads/${encodeURIComponent(id)}/files`);
+    xhr.setRequestHeader("X-CSRF-TOKEN", token);
+    xhr.timeout = 180000;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable)
+        onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.upload.onload = () => {
+      onProgress(100);
+      onProcessing();
+    };
+    xhr.onload = () => {
+      cleanup();
+      // Reuse the safe allowlisted error decoder. Never display raw response text.
+      const response = new Response(xhr.responseText, { status: xhr.status });
+      void decode(checkSession(response), isUpload).then(resolve, reject);
+    };
+    xhr.onerror = xhr.ontimeout = () => {
+      cleanup();
+      reject(new ApiError(503, "upload-interrupted"));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    const body = new FormData();
+    // Do not transmit identifying filenames; validation relies on DICOM content.
+    files.forEach((file) => body.append("files", file, "instance.dcm"));
+    xhr.send(body);
+  });
 }

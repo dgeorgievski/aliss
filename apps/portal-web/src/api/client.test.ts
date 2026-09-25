@@ -89,3 +89,45 @@ test.each([undefined, 0, -1, "300", null, 86401])(
     });
   },
 );
+
+test("upload uses CSRF, safe filenames, actual byte progress and abort cleanup", async () => {
+  const { uploadFiles } = await import("./client");
+  const holder: { xhr?: any } = {};
+  class FakeXhr {
+    upload: any = {};
+    open = vi.fn();
+    setRequestHeader = vi.fn();
+    send = vi.fn();
+    abort = vi.fn(() => this.onabort());
+    onabort = () => {};
+    constructor() {
+      Object.assign(holder, { xhr: this });
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  const controller = new AbortController();
+  const progress = vi.fn();
+  const processing = vi.fn();
+  const pending = uploadFiles(
+    "opaque-id",
+    [new File(["synthetic"], "private-name.dcm")],
+    "csrf-token",
+    controller.signal,
+    progress,
+    processing,
+  );
+  const xhr = holder.xhr;
+  expect(xhr.open).toHaveBeenCalledWith("POST", "/bff/uploads/opaque-id/files");
+  expect(xhr.setRequestHeader).toHaveBeenCalledWith(
+    "X-CSRF-TOKEN",
+    "csrf-token",
+  );
+  expect(xhr.send.mock.calls[0][0].get("files").name).toBe("instance.dcm");
+  xhr.upload.onprogress({ lengthComputable: true, loaded: 3, total: 4 });
+  expect(progress).toHaveBeenCalledWith(75);
+  xhr.upload.onload();
+  expect(processing).toHaveBeenCalledOnce();
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(xhr.abort).toHaveBeenCalledOnce();
+});

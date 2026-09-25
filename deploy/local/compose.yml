@@ -76,7 +76,7 @@ services:
       Imaging__Password: ${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}
     depends_on:
       migrate: { condition: service_completed_successfully }
-      migrate-imaging: { condition: service_completed_successfully }
+      migrate-upload: { condition: service_completed_successfully }
       orthanc: { condition: service_started }
       keycloak: { condition: service_healthy }
     healthcheck:
@@ -84,6 +84,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    # Transport copies are private to this API container and discarded on restart.
+    tmpfs: ["/tmp:size=80m,mode=1777"]
     networks: [edge, aliss, imaging]
 
   portal:
@@ -133,6 +135,21 @@ services:
       - ./postgres/003_synthetic_imaging.sql:/migrations/003_synthetic_imaging.sql:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
+    networks: [aliss]
+    restart: "no"
+
+  migrate-upload:
+    image: postgres:16.8-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aliss
+      PGUSER: aliss_app
+      PGPASSWORD: ${ALISS_DB_PASSWORD:?set ALISS_DB_PASSWORD in deploy/local/.env}
+    command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/004_browser_upload.sql"]
+    volumes:
+      - ./postgres/004_browser_upload.sql:/migrations/004_browser_upload.sql:ro
+    depends_on:
+      migrate-imaging: { condition: service_completed_successfully }
     networks: [aliss]
     restart: "no"
 

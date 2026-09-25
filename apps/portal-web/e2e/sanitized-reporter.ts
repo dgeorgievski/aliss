@@ -21,6 +21,8 @@ export default class SanitizedReporter implements Reporter {
       `${test.parent.project()?.name ?? "browser"}: ${test.title}: ${result.status}`,
     );
     for (const error of result.errors) {
+      if (/ECONNRESET|socket hang up/.test(error.message ?? ""))
+        console.log("upload-transport-reset");
       if (error.message?.includes("Download is starting"))
         console.log("navigation-download-content-type");
       if (error.message?.includes("Executable doesn"))
