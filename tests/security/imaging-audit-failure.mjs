@@ -18,7 +18,7 @@ const paths = [
   `${prefix}/dicom-web/studies/${study.study_uid}/metadata`,
   `${prefix}/dicom-web/studies/${study.study_uid}/series/${study.series_uid}/instances/${study.instances[0].instance_uid}/frames/1`,
 ];
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chrome" });
 let failure = false;
 try {
   for (const user of ["radiologist-a-1"]) {

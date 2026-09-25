@@ -55,7 +55,7 @@ function sql(query) {
 const metadata = `/bff/cases/${caseId}/dicom-web/studies/${study.study_uid}/metadata`;
 const frame = `/bff/cases/${caseId}/dicom-web/studies/${study.study_uid}/series/${study.series_uid}/instances/${study.instances[0].instance_uid}/frames/1`;
 const lookup = `/bff/cases/${caseId}/dicom-web/studies?limit=101&offset=0&fuzzymatching=false&includefield=00081030,00080060&StudyInstanceUID=${study.study_uid}`;
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chrome" });
 const contexts = [];
 let phase = "login";
 let restoreReady = false,

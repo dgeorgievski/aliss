@@ -1,5 +1,9 @@
 # View a seeded synthetic study
 
+> Temporary: [demo delivery policy](../TEMPORARY-DEMO-POLICY.md). Chrome only;
+> manual demo acceptance. The checks below are available diagnostics, not a
+> required regression checklist. Run only those needed for the current change.
+
 This local engineering workflow uses generated CR geometric phantoms only.
 It makes no diagnostic-fidelity, clinical, or production-readiness claim.
 
@@ -87,13 +91,10 @@ identifier rejection, repeated seed, checksum/stored-content/hierarchy mismatch,
 and successful retry. The live seed independently checks stored bytes and
 counts; unit fake-archive results are not substituted for it.
 
-Run the issue's focused automated viewer suite on Chromium, Firefox and WebKit,
-including actual pixels and direct metadata/frame denials. Follow
-[Stage 1 browser testing](stage-1-browser-testing.md) for retained evidence.
-Record native Safari separately: macOS/Safari versions, implementation commit,
-startup configuration, successful viewing/two-image navigation by double-clicking each thumbnail, zoom/pan/window
-level and logout clearing. WebKit does not establish a Safari pass. Do not
-request safaridriver activation or host permission changes for this smoke.
+When a changed imaging boundary needs verification, use focused Chrome checks
+for pixels and direct metadata/frame denials. Follow
+[Stage 1 browser testing](stage-1-browser-testing.md). Manual acceptance uses
+Chrome; other browser and separate Safari evidence are deferred.
 
 Retain sanitized result summaries; no raw HAR, protocol traces, credentials,
 DICOM URLs or protected screenshots in issues. Verify audit decisions and safe

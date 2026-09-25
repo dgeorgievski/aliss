@@ -148,12 +148,21 @@ authority does not authorize merge, deployment, issue closure, or permission
 changes. If an update is blocked, report the checkpoint URL, current and intended
 status, and exact blocker; do not claim that the handoff is complete.
 
+## Temporary demo delivery policy
+
+Read `docs/TEMPORARY-DEMO-POLICY.md` before planning or handing off work.
+Until the first external-user demo, it overrides conflicting test/CI gates in
+this repository and role templates: Google Chrome only, CI triggers disabled,
+human manual demo sufficient for acceptance, minimum change-related verification.
+Do not substitute full local regression for paused CI. Focus on browser upload,
+then basic reporting; defer work that does not unblock that demo.
+The coordinator owns restoration immediately after that milestone.
+
 ## Stage 1 browser testing
 
-Follow `docs/runbooks/stage-1-browser-testing.md`: automate Chromium, Firefox,
-and WebKit; defer native Safari automation when host permissions prevent it,
-and record native Safari manual smoke evidence separately. Do not treat a
-WebKit pass as a native Safari pass.
+Follow `docs/runbooks/stage-1-browser-testing.md`. Use installed Google Chrome
+for automated and manual browser checks; no other browser or Safari gate applies
+during the temporary demo policy.
 
 ## Working rules
 
@@ -167,8 +176,9 @@ WebKit pass as a native Safari pass.
   isolation negatively.
 - Do not claim diagnostic suitability, HIPAA compliance, GDPR compliance, or
   production readiness from an engineering test result.
-- Run focused checks first, then every applicable repository gate. Report exact
-  commands, observed results, omitted checks, and residual risk.
+- Apply the temporary demo policy: minimum change-related checks and manual Chrome
+  acceptance; no blanket regression gate. Report observed results, deferred checks
+  and residual risk without treating omitted checks as passes.
 - Record an ADR only when a decision materially constrains architecture, security,
   data handling, or future implementation.
 - Do not publish, deploy, merge, or use external credentials unless the user has

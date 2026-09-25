@@ -1,5 +1,9 @@
 # Local synthetic browser workflow
 
+> Temporary: [demo delivery policy](../TEMPORARY-DEMO-POLICY.md). Chrome only;
+> manual demo acceptance. The checks below are available diagnostics, not a
+> required regression checklist. Run only those needed for the current change.
+
 Use only seeded synthetic identities and synthetic Study UIDs. Do not enter
 patient information.
 
@@ -8,7 +12,7 @@ patient information.
 - Apple Silicon macOS and Docker Desktop with ARM64 containers
 - IPv4 loopback access through `127.0.0.1`
 - .NET 10 SDK, Node 24, npm 11, `jq`, and `curl`
-- current Chrome, Firefox, and Safari
+- current Google Chrome
 
 Copy `deploy/local/.env.example` to ignored `deploy/local/.env`, set the local
 demo credentials, then generate browser-only secrets:
@@ -61,9 +65,9 @@ npm run test:e2e --prefix apps/portal-web
 ./scripts/scan-local-logs.sh
 ```
 
-Playwright covers Chromium, Firefox, and WebKit without traces, screenshots,
-videos, or network archives. WebKit is not Safari; record a current Safari smoke
-separately. Browser authentication is a mandatory gate: a `csrf-rejected`
+Playwright uses installed Google Chrome without traces, screenshots,
+videos, or network archives. No separate Safari smoke is required.
+When checking browser authentication: a `csrf-rejected`
 result is a failed check, not a reason to relax Origin or antiforgery controls.
 
 The effective referrer-policy matrix is response-specific. Navigable portal HTML
@@ -106,12 +110,11 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up -d --
 
 Both modes require exact original Origin plus antiforgery. Host rewriting at the
 proxy does not rewrite Origin. The inactive origin cannot submit authenticated
-mutations. Native Safari remains a separately outstanding manual smoke; do not
-enable host automation permissions.
+mutations. Other browser checks are deferred under the temporary demo policy.
 
 ## Focused login and lifecycle verification
 
-Use `e2e/login-smoke.spec.ts` first on all three engines. Run
+Use `e2e/login-smoke.spec.ts` on Chrome only when the login path changes. Run
 `e2e/auth-negatives.spec.ts` for callback and Origin failures. Real expiry is
 `e2e/fixed-expiry.spec.ts --workers=3`; allow the full fixed 15-minute lifetime
 under activity, and do not restart the API or saturate state concurrently.

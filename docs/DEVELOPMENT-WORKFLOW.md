@@ -1,5 +1,12 @@
 # Risk-tiered prototype workflow
 
+> Temporary policy (2026-09-25): [initial user-demo delivery](TEMPORARY-DEMO-POLICY.md).
+> Chrome only; CI triggers paused; manual human demo is sufficient for acceptance.
+> Use minimum change-related verification, retain prior evidence, and defer full
+> regression and cross-browser gates. This overrides conflicting requirements
+> below and in role templates until the first external-user demo. The coordinator
+> owns restoration at that milestone; mark omitted checks deferred, never passed.
+
 Aliss optimizes for short learning cycles while applying additional assurance at
 security, privacy, medical-data, and release boundaries. It does not use a full
 SAFe release-train process during the engineering POC.

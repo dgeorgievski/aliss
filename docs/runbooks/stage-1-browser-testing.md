@@ -1,54 +1,44 @@
 # Stage 1 browser smoke testing
 
-## Accepted browser coverage
+## Temporary Chrome-only coverage
 
-For the local synthetic Stage 1 POC, use the repository-pinned Playwright
-Chromium, Firefox, and WebKit builds for automated browser verification.
-Chromium is the fast development smoke target; all three engines must pass the
-required cross-browser suite before claiming automated browser acceptance.
+[Initial user-demo delivery policy](../TEMPORARY-DEMO-POLICY.md) is active from
+2026-09-25 until the first external-user demo. Use installed Google Chrome for
+every browser check and manual demo. Playwright selects channel `chrome`;
+Firefox, WebKit and native Safari checks are deferred.
 
-Native Safari automation is deferred while host permissions prevent enabling
-safaridriver. Do not request system permission changes or enable the driver as
-a prerequisite to development or automated QAS. Playwright WebKit evidence must
-be labeled WebKit, not native Safari.
+A human manual Chrome demo is sufficient for acceptance. Automated checks are
+optional focused tools for a concrete changed behavior or critical defect, not
+a full regression gate. CI triggers are disabled; do not replace them with full
+local suites. Preserve historical failures and report deferred checks honestly.
 
-Retain a manual native Safari smoke: login, Clinic User creation, Dispatcher
-assignment, assigned Radiologist retrieval, logout, and Back navigation with no
-prior-user content. Record commit, macOS/Safari versions, steps, observed results,
-and tester. If it cannot be completed, report it as outstanding; do not mark it
-passed or claim Safari compatibility. It does not block login remediation or
-automated QAS. Resolve outstanding acceptance evidence before Demo under the
-normal workflow; the human alone decides the exit from Demo.
+## Focused commands when needed
 
-This decision changes the browser test mechanism only. It does not waive
-authentication, authorization, CSRF, session lifecycle, concurrency, or logging
-checks. Apply it to issue #13 acceptance criteria, its portal runbook and ADR,
-and subsequent checkpoints; retain historical checkpoints unchanged.
+Install the pinned Node dependencies and use an existing Chrome installation:
 
-## Commands
-
-On the portal implementation branch, if installation is needed:
-
-```bash
-cd apps/portal-web
-npm ci
-npx playwright install chromium firefox webkit
+```sh
+npm ci --prefix apps/portal-web
+# Only if Google Chrome is absent, install it using the usual host process
+# or, where permitted:
+# cd apps/portal-web && npx playwright install chrome
+npm run test:e2e --prefix apps/portal-web -- e2e/login-smoke.spec.ts --project=chrome --workers=1
 ```
 
-From repository root with the documented local Compose stack and synthetic
-identities ready:
+Run only the relevant spec for the current change. Do not execute every runbook
+command by default. Keep sanitized output; no traces, screenshots, videos,
+credentials or authenticated network archives. Do not weaken authorization,
+Origin/antiforgery or data-integrity checks to hide a failure.
 
-```bash
-npm run test:e2e --prefix apps/portal-web -- e2e/anonymous-security.spec.ts
-./scripts/verify-browser-workflow.sh
-```
+## Manual demo evidence
 
-The portal implementation and second script were local/unpushed at the source
-checkpoint; these commands are not claimed to exist on the documentation
-baseline. Keep existing sanitized output settings; do not capture credentials,
-cookies, protocol values, Study UIDs, or authenticated network archives.
-Do not weaken assertions, skip failing tests, or increase timeouts merely to
-hide login failures.
+Record commit, Chrome/macOS versions, tester, the demonstrated user journey,
+observed results and remaining limitations. The human decides acceptance through
+the existing Manual Demo policy. No Safari evidence is required in this period.
+
+## Restoration
+
+The coordinator restores CI triggers and browser coverage immediately after
+the first external-user demo using the checklist in the temporary policy.
 
 ## User-reported evidence, 2026-09-23
 
