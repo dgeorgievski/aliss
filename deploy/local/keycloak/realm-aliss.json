@@ -233,6 +233,38 @@
       "realmRoles": [
         "radiologist"
       ]
+    },
+    {
+      "id": "20000000-0000-0000-0000-000000000010",
+      "username": "clinic-user-b",
+      "email": "clinic-user-b@example.invalid",
+      "firstName": "Synthetic",
+      "lastName": "UploadTestUser",
+      "enabled": true,
+      "attributes": {
+        "clinic": [
+          "clinic-b"
+        ]
+      },
+      "realmRoles": [
+        "clinic-user"
+      ]
+    },
+    {
+      "id": "10000000-0000-0000-0000-000000000011",
+      "username": "clinic-user-a-2",
+      "email": "clinic-user-a-2@example.invalid",
+      "firstName": "Synthetic",
+      "lastName": "UploadTestUser",
+      "enabled": true,
+      "attributes": {
+        "clinic": [
+          "clinic-a"
+        ]
+      },
+      "realmRoles": [
+        "clinic-user"
+      ]
     }
   ]
 }

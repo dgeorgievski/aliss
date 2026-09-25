@@ -124,6 +124,9 @@ module Program =
         try
           use connection = openConn config
           use transaction = connection.BeginTransaction()
+          use serialization = new NpgsqlCommand("select pg_advisory_xact_lock(@key)", connection, transaction)
+          serialization.Parameters.AddWithValue("key", Uploads.lockKey) |> ignore
+          serialization.ExecuteNonQuery() |> ignore
           let mutable studyUid = dto.studyUid
           let mutable catalogId: Guid option = None
           if not (String.IsNullOrEmpty dto.demoStudyId) then
@@ -135,6 +138,10 @@ module Program =
             if isNull resolved then raise CatalogUnavailable
             studyUid <- string resolved
             catalogId <- Some id
+          if catalogId.IsNone then
+            use reserved = new NpgsqlCommand("select 1 from upload_uid_claims where uid=@uid", connection, transaction)
+            reserved.Parameters.AddWithValue("uid", studyUid) |> ignore
+            if not (isNull(reserved.ExecuteScalar())) then raise CatalogUnavailable
           let caseId = Guid.NewGuid()
           use command = new NpgsqlCommand("insert into cases(case_id,clinic_id,study_uid,demo_study_id,state,created_by_subject_id,version) values (@id,@clinic,@uid,@catalog,'awaiting_assignment',@creator,1) on conflict (clinic_id,study_uid) do nothing", connection, transaction)
           command.Parameters.Add("catalog", NpgsqlTypes.NpgsqlDbType.Uuid).Value <- match catalogId with Some id -> box id | None -> box DBNull.Value
@@ -362,6 +369,7 @@ module Program =
   [<EntryPoint>]
   let main args =
     let builder = WebApplication.CreateBuilder args
+    builder.WebHost.ConfigureKestrel(fun options -> options.Limits.MaxRequestBodySize <- Nullable(64L * 1024L * 1024L + 65536L)) |> ignore
     let validated =
       match BrowserSecurity.validateSettings (builder.Environment.IsDevelopment()) (settings builder.Configuration) with
       | Ok value -> value
@@ -550,6 +558,9 @@ module Program =
     app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies/{study}/series/{series}/instances/{instance}/frames/{frame}", Func<HttpContext, Guid, string, string, string, string, Task<IResult>>(fun ctx caseId study series instance frame -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study (Imaging.Frame(series,instance,frame)) ctx)) |> ignore
     app.MapGet("/bff/cases/{caseId:guid}/images", Func<HttpContext, Guid, Task<IResult>>(fun ctx caseId -> caseImages app.Configuration (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId ctx)) |> ignore
     app.MapGet("/bff/demo-studies", Func<HttpContext, IResult>(demoStudies app.Configuration)) |> ignore
+    app.MapPost("/bff/uploads", Func<HttpContext, IResult>(Uploads.create app.Configuration (authenticate portalScheme) antiforgery)) |> ignore
+    app.MapGet("/bff/uploads/{uploadId:guid}", Func<HttpContext, Guid, IResult>(fun ctx uploadId -> Uploads.status app.Configuration (authenticate portalScheme) uploadId ctx)) |> ignore
+    app.MapPost("/bff/uploads/{uploadId:guid}/files", Func<HttpContext, Guid, IResult>(fun ctx uploadId -> Uploads.files app.Configuration (authenticate portalScheme) antiforgery (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) uploadId ctx)) |> ignore
     app.MapPost("/bff/cases", Func<HttpContext, IResult>(createCase app.Configuration portalScheme antiforgery true)) |> ignore
     app.MapGet("/bff/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec portalScheme)) |> ignore
     app.MapGet("/bff/assignment-targets", Func<HttpContext, IResult>(assignmentTargets app.Configuration cursorCodec portalScheme)) |> ignore

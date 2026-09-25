@@ -67,3 +67,18 @@ a:focus-visible {
   border: 1px solid #cbd5e1;
   padding: 1rem;
 }
+
+.upload-drop {
+  border: 2px dashed #64748b;
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+.upload-drop label {
+  display: block;
+  font-weight: 600;
+}
+progress {
+  display: block;
+  width: min(100%, 30rem);
+  margin-block: 1rem;
+}
