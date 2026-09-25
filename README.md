@@ -5,6 +5,9 @@ Engineering proof of concept for a browser-based plain X-ray workflow.
 The synthetic browser case workflow lives in `apps/portal-web` and
 `services/case-api`. See the [local browser runbook](docs/runbooks/browser-portal.md)
 for its exact loopback topology, checks, and named-volume reset.
+The [basic reporting demo](docs/runbooks/basic-reporting.md) connects approved
+browser upload, assignment, viewing, draft reporting and clinic access to a final
+report in a dedicated local environment.
 
 ## Intended components
 

@@ -3,7 +3,7 @@
 Issue #25 uses the existing private Orthanc catalog and case-authorized OHIF
 viewer. This is a local engineering demonstration using synthetic images or the
 explicitly reviewed public-radiograph derivative only. Format validation is not
-de-identification. Reporting remains outside this increment.
+de-identification. Reporting is the subsequent [issue #27 demonstration](basic-reporting.md).
 
 ## Supported input
 

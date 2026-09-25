@@ -295,6 +295,37 @@ module Program =
         | :? FormatException -> problem 400 "invalid-cursor" ctx
         | _ -> problem 503 "persistence-unavailable" ctx
 
+  let clinicCases config codec scheme sessionActive (ctx: HttpContext) =
+    match authenticate scheme ctx with
+    | Error _ -> problem 401 (if scheme = portalScheme then "session-expired" else "invalid-identity") ctx
+    | Ok actor when actor.Role <> ClinicUser -> problem 403 "forbidden" ctx
+    | Ok actor ->
+      match parseLimit ctx, tryCursor codec "clinic-cases" actor ctx with
+      | None, _ -> problem 400 "invalid-limit" ctx
+      | _, Error _ -> problem 400 "invalid-cursor" ctx
+      | Some limit, Ok position ->
+        try
+          let afterTime, afterId =
+            match position with
+            | Some value -> match value.Split('|') with | [| timestamp; caseId |] -> DateTimeOffset.Parse(timestamp), Guid.Parse(caseId) | _ -> raise (FormatException())
+            | None -> DateTimeOffset.MinValue, Guid.Empty
+          use connection = openConn config
+          use command = new NpgsqlCommand("select case_id,version,created_at,state,exists(select 1 from case_reports r where r.case_id=cases.case_id and r.state='Final') from cases where clinic_id=@clinic and (created_at,case_id)>(@after,@after_id) order by created_at,case_id limit @take", connection)
+          command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
+          command.Parameters.AddWithValue("after", afterTime) |> ignore
+          command.Parameters.AddWithValue("after_id", afterId) |> ignore
+          command.Parameters.AddWithValue("take", limit + 1) |> ignore
+          use reader = command.ExecuteReader()
+          let rows = ResizeArray<Guid * int64 * DateTimeOffset * string * bool>()
+          while reader.Read() do rows.Add((reader.GetGuid 0, reader.GetInt64 1, reader.GetFieldValue<DateTimeOffset> 2, reader.GetString 3, reader.GetBoolean 4))
+          let visible = rows |> Seq.truncate limit |> Seq.toArray
+          let next = if rows.Count > limit then let caseId, _, createdAt, _, _ = visible[visible.Length - 1] in Some(cursor codec "clinic-cases" actor ($"{createdAt:O}|{caseId}")) else None
+          if not(sessionActive ctx) then problem 401 "session-expired" ctx else
+          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _, state, available) -> {| caseId = caseId; state = (if state="assigned" then "Assigned" else "AwaitingAssignment"); version = version; reportAvailable = available |}); nextCursor = next |})
+        with
+        | :? FormatException -> problem 400 "invalid-cursor" ctx
+        | _ -> problem 503 "persistence-unavailable" ctx
+
   let assignCase config scheme antiforgery isBff caseId (ctx: HttpContext) =
     if isBff && not (validMutationRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx else
     let tag = ctx.Request.Headers.IfMatch.ToString()
@@ -557,6 +588,11 @@ module Program =
     app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies/{study}/metadata", Func<HttpContext, Guid, string, Task<IResult>>(fun ctx caseId study -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study Imaging.Metadata ctx)) |> ignore
     app.MapGet("/bff/cases/{caseId:guid}/dicom-web/studies/{study}/series/{series}/instances/{instance}/frames/{frame}", Func<HttpContext, Guid, string, string, string, string, Task<IResult>>(fun ctx caseId study series instance frame -> Imaging.retrieve app.Configuration (authenticate portalScheme) (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId study (Imaging.Frame(series,instance,frame)) ctx)) |> ignore
     app.MapGet("/bff/cases/{caseId:guid}/images", Func<HttpContext, Guid, Task<IResult>>(fun ctx caseId -> caseImages app.Configuration (fun context -> ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome) caseId ctx)) |> ignore
+    let reportSessionActive (context:HttpContext) = ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome
+    app.MapGet("/bff/cases/mine", Func<HttpContext,IResult>(clinicCases app.Configuration cursorCodec portalScheme reportSessionActive)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/report", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.get app.Configuration (authenticate portalScheme) reportSessionActive caseId ctx)) |> ignore
+    app.MapPut("/bff/cases/{caseId:guid}/report", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.mutate app.Configuration (authenticate portalScheme) antiforgery reportSessionActive false caseId ctx)) |> ignore
+    app.MapPost("/bff/cases/{caseId:guid}/report/finalize", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.mutate app.Configuration (authenticate portalScheme) antiforgery reportSessionActive true caseId ctx)) |> ignore
     app.MapGet("/bff/demo-studies", Func<HttpContext, IResult>(demoStudies app.Configuration)) |> ignore
     app.MapPost("/bff/uploads", Func<HttpContext, IResult>(Uploads.create app.Configuration (authenticate portalScheme) antiforgery)) |> ignore
     app.MapGet("/bff/uploads/{uploadId:guid}", Func<HttpContext, Guid, IResult>(fun ctx uploadId -> Uploads.status app.Configuration (authenticate portalScheme) uploadId ctx)) |> ignore

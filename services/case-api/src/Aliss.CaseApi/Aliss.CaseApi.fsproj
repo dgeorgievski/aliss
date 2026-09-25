@@ -9,6 +9,7 @@
     <Compile Include="Security.fs" />
     <Compile Include="Imaging.fs" />
     <Compile Include="Uploads.fs" />
+    <Compile Include="Reports.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

@@ -1,3 +1,5 @@
+import { ReportPage } from "../features/reporting/ReportPage";
+import { ClinicCasesPage } from "../features/reporting/ClinicCasesPage";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../auth/AuthContext";
 import { UploadStudyPage } from "../features/upload/UploadStudyPage";
@@ -64,6 +66,7 @@ function Shell() {
                 <>
                   <NavLink to="/upload">Upload study</NavLink>
                   <NavLink to="/create">Create case</NavLink>
+                  <NavLink to="/clinic-cases">Clinic cases</NavLink>
                 </>
               )}
               {session.role === "dispatcher" && (
@@ -101,6 +104,25 @@ function Shell() {
       </header>
       <Routes>
         <Route path="/" element={<Login />} />
+        <Route
+          path="/clinic-cases"
+          element={
+            <Guard role="clinic-user">
+              <ClinicCasesPage />
+            </Guard>
+          }
+        />
+        <Route
+          path="/cases/:caseId/report"
+          element={
+            session.authenticated &&
+            ["radiologist", "clinic-user"].includes(session.role) ? (
+              <ReportPage />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
         <Route
           path="/upload"
           element={

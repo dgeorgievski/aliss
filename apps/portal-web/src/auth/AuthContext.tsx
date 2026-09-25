@@ -1,4 +1,8 @@
 import {
+  clearReportMemory,
+  setReportEpoch,
+} from "../features/reporting/reportMemory";
+import {
   createContext,
   useCallback,
   useContext,
@@ -35,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const deadline = useRef<{ epoch: string; at: number } | null>(null);
 
   const beginLogout = useCallback(() => {
+    clearReportMemory();
     active.current = false;
     if (expiryTimer.current) clearTimeout(expiryTimer.current);
     ++generation.current;
@@ -71,11 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   : candidate;
               deadline.current = { epoch: next.sessionEpoch, at };
               if (at <= Date.now()) {
+                clearReportMemory();
                 setSession({ authenticated: false, antiforgeryToken: "" });
                 continue;
               }
               expiryTimer.current = setTimeout(() => {
                 ++generation.current;
+                clearReportMemory();
                 setSession(null);
                 setMasked(true);
                 channel.current?.postMessage("session-changed");
@@ -92,9 +99,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // Notification only: never identity, credential or workflow data.
               channel.current?.postMessage("session-changed");
             }
+            setReportEpoch(next.authenticated ? next.sessionEpoch : null);
             setSession(next);
           } catch (error) {
             if (!active.current || current !== generation.current) continue;
+            clearReportMemory();
             setSession({ authenticated: false, antiforgeryToken: "" });
             if (!(error instanceof ApiError))
               console.error("session-refresh-failed");
@@ -144,11 +153,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           active.current = false;
           if (expiryTimer.current) clearTimeout(expiryTimer.current);
           ++generation.current;
+          clearReportMemory();
           setSession(null);
           setMasked(true);
         }
       };
     const expired = () => {
+      clearReportMemory();
       setSession(null);
       void refresh();
     };

@@ -76,7 +76,7 @@ services:
       Imaging__Password: ${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}
     depends_on:
       migrate: { condition: service_completed_successfully }
-      migrate-upload: { condition: service_completed_successfully }
+      migrate-reporting: { condition: service_completed_successfully }
       orthanc: { condition: service_started }
       keycloak: { condition: service_healthy }
     healthcheck:
@@ -150,6 +150,21 @@ services:
       - ./postgres/004_browser_upload.sql:/migrations/004_browser_upload.sql:ro
     depends_on:
       migrate-imaging: { condition: service_completed_successfully }
+    networks: [aliss]
+    restart: "no"
+
+  migrate-reporting:
+    image: postgres:16.8-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aliss
+      PGUSER: aliss_app
+      PGPASSWORD: ${ALISS_DB_PASSWORD:?set ALISS_DB_PASSWORD in deploy/local/.env}
+    command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/005_basic_reporting.sql"]
+    volumes:
+      - ./postgres/005_basic_reporting.sql:/migrations/005_basic_reporting.sql:ro
+    depends_on:
+      migrate-upload: { condition: service_completed_successfully }
     networks: [aliss]
     restart: "no"
 
