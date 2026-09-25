@@ -31,8 +31,8 @@ module Program =
   let bearerScheme = JwtBearerDefaults.AuthenticationScheme
   let oidcScheme = OpenIdConnectDefaults.AuthenticationScheme
 
-  let problem status code (ctx: HttpContext) =
-    Results.Problem(statusCode = status, title = "Request could not be completed", extensions = dict [ "code", box code; "correlationId", box ctx.TraceIdentifier ])
+  let problem (status: int) code (ctx: HttpContext) =
+    Results.Problem(statusCode = Nullable status, title = "Request could not be completed", extensions = dict [ "code", box code; "correlationId", box ctx.TraceIdentifier ])
 
   let identityFromPrincipal (principal: ClaimsPrincipal) =
     if isNull principal || isNull principal.Identity || not principal.Identity.IsAuthenticated then Error "unauthenticated" else
@@ -148,7 +148,7 @@ module Program =
           else
             addAudit transaction actor.Clinic caseId actor.Subject "case.created" "success" 1L ctx.TraceIdentifier
             transaction.Commit()
-            Results.Created($"/bff/cases/{caseId}", {| caseId = caseId; state = "AwaitingAssignment"; version = 1L |}) :> IResult
+            Results.Created($"/bff/cases/{caseId}", {| caseId = caseId; state = "AwaitingAssignment"; version = 1L |})
         with
         | CatalogUnavailable -> problem 404 "not-found" ctx
         | _ -> problem 503 "persistence-unavailable" ctx
@@ -222,7 +222,7 @@ module Program =
               let caseId, _, createdAt = visible[visible.Length - 1]
               Some(cursor codec "awaiting-cases" actor ($"{createdAt:O}|{caseId}"))
             else None
-          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "AwaitingAssignment"; version = version |}); nextCursor = next |}) :> IResult
+          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "AwaitingAssignment"; version = version |}); nextCursor = next |})
         with
         | :? FormatException -> problem 400 "invalid-cursor" ctx
         | _ -> problem 503 "persistence-unavailable" ctx
@@ -252,7 +252,7 @@ module Program =
           while reader.Read() do rows.Add((reader.GetString 0, reader.GetString 1))
           let visible = rows |> Seq.truncate limit |> Seq.toArray
           let next = if rows.Count > limit then let subject, label = visible[visible.Length - 1] in Some(cursor codec "assignment-targets" actor ($"{label}|{subject}")) else None
-          Results.Ok({| items = visible |> Array.map (fun (subjectId, displayLabel) -> {| subjectId = subjectId; displayLabel = displayLabel |}); nextCursor = next |}) :> IResult
+          Results.Ok({| items = visible |> Array.map (fun (subjectId, displayLabel) -> {| subjectId = subjectId; displayLabel = displayLabel |}); nextCursor = next |})
         with
         | :? FormatException -> problem 400 "invalid-cursor" ctx
         | _ -> problem 503 "persistence-unavailable" ctx
@@ -283,7 +283,7 @@ module Program =
           while reader.Read() do rows.Add((reader.GetGuid 0, reader.GetInt64 1, reader.GetFieldValue<DateTimeOffset> 2))
           let visible = rows |> Seq.truncate limit |> Seq.toArray
           let next = if rows.Count > limit then let caseId, _, createdAt = visible[visible.Length - 1] in Some(cursor codec "assigned-cases" actor ($"{createdAt:O}|{caseId}")) else None
-          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "Assigned"; version = version |}); nextCursor = next |}) :> IResult
+          Results.Ok({| items = visible |> Array.map (fun (caseId, version, _) -> {| caseId = caseId; state = "Assigned"; version = version |}); nextCursor = next |})
         with
         | :? FormatException -> problem 400 "invalid-cursor" ctx
         | _ -> problem 503 "persistence-unavailable" ctx
@@ -320,7 +320,7 @@ module Program =
               addAudit transaction actor.Clinic caseId actor.Subject "case.assigned" "success" (expected + 1L) ctx.TraceIdentifier
               transaction.Commit()
               ctx.Response.Headers.ETag <- $"\"{expected + 1L}\""
-              Results.NoContent() :> IResult
+              Results.NoContent()
             else
               transaction.Rollback()
               use check = new NpgsqlCommand("select version,state from cases where case_id=@id and clinic_id=@clinic", connection)
@@ -331,7 +331,6 @@ module Program =
               elif reader.GetString(1) <> "awaiting_assignment" then problem 409 "invalid-transition" ctx
               else problem 412 "stale-etag" ctx
         with _ -> problem 503 "persistence-unavailable" ctx
-    | _ -> problem 400 "invalid-etag" ctx
 
   let caseDetail config scheme caseId (ctx: HttpContext) =
     match authenticate scheme ctx with
@@ -346,7 +345,7 @@ module Program =
         if not (reader.Read()) then problem 404 "case-not-found" ctx else
           let caseItem = caseFromReader reader
           match actor.Role, caseItem.State with
-          | Radiologist, Assigned assignee when assignee = actor.Subject -> Results.Ok({| caseId = caseItem.Id; state = "Assigned"; version = caseItem.Version |}) :> IResult
+          | Radiologist, Assigned assignee when assignee = actor.Subject -> Results.Ok({| caseId = caseItem.Id; state = "Assigned"; version = caseItem.Version |})
           | _ -> problem 403 "forbidden" ctx
       with _ -> problem 503 "persistence-unavailable" ctx
 
@@ -492,8 +491,8 @@ module Program =
       ctx.Response.Headers.["Cross-Origin-Resource-Policy"] <- "same-origin"
       ctx.Response.Headers.["Permissions-Policy"] <- "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), display-capture=(), clipboard-read=(), clipboard-write=(), local-fonts=(), publickey-credentials-create=(), publickey-credentials-get=(), storage-access=(), screen-wake-lock=(), xr-spatial-tracking=()"
       next.Invoke(ctx))) |> ignore
-    app.UseAuthentication()
-    app.UseAuthorization()
+    app.UseAuthentication() |> ignore
+    app.UseAuthorization() |> ignore
 
     let antiforgery = app.Services.GetRequiredService<IAntiforgery>()
     app.MapHealthChecks "/health/live" |> ignore
@@ -504,8 +503,8 @@ module Program =
       match authenticate portalScheme ctx with
       | Ok actor ->
         let role, landing = match actor.Role with | ClinicUser -> "clinic-user", "/create" | Dispatcher -> "dispatcher", "/dispatch" | Radiologist -> "radiologist", "/assigned" | Administrator -> "administrator", "/no-workflow"
-        Results.Ok({| authenticated = true; role = role; sessionEpoch = ctx.User.FindFirstValue "session_epoch"; expiresInSeconds = (ticketStore.RemainingForEpoch(ctx.User.FindFirstValue "session_epoch") |> Option.map (fun remaining -> max 0 (int (Math.Floor remaining.TotalSeconds))) |> Option.defaultValue 0); antiforgeryToken = tokens.RequestToken; landingRoute = landing |}) :> IResult
-      | Error _ -> Results.Ok({| authenticated = false; role = ""; sessionEpoch = ""; antiforgeryToken = tokens.RequestToken; landingRoute = "/" |}) :> IResult)) |> ignore
+        Results.Ok({| authenticated = true; role = role; sessionEpoch = ctx.User.FindFirstValue "session_epoch"; expiresInSeconds = (ticketStore.RemainingForEpoch(ctx.User.FindFirstValue "session_epoch") |> Option.map (fun remaining -> max 0 (int (Math.Floor remaining.TotalSeconds))) |> Option.defaultValue 0); antiforgeryToken = tokens.RequestToken; landingRoute = landing |})
+      | Error _ -> Results.Ok({| authenticated = false; role = ""; sessionEpoch = ""; antiforgeryToken = tokens.RequestToken; landingRoute = "/" |}))) |> ignore
 
     app.MapPost("/auth/login", Func<HttpContext, IResult>(fun ctx ->
       if not (validFormRequest antiforgery ctx) then problem 403 "csrf-rejected" ctx
@@ -535,7 +534,7 @@ module Program =
           try
             ctx.SignOutAsync(oidcScheme, properties).GetAwaiter().GetResult()
             Results.Empty
-          with _ -> Results.Redirect(validated.PortalOrigin + "/signed-out") :> IResult)) |> ignore
+          with _ -> Results.Redirect(validated.PortalOrigin + "/signed-out"))) |> ignore
 
     app.MapPost("/api/cases", Func<HttpContext, IResult>(createCase app.Configuration bearerScheme antiforgery false)) |> ignore
     app.MapGet("/api/cases", Func<HttpContext, IResult>(awaitingCases app.Configuration cursorCodec bearerScheme)) |> ignore

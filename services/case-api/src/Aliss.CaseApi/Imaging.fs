@@ -121,7 +121,7 @@ module Imaging =
   let private gate = new SemaphoreSlim(8, 8)
   let private handler = createArchiveHandler ()
   let private client = new HttpClient(handler, Timeout = TimeSpan.FromSeconds 10.)
-  let private failure status = Results.Problem(statusCode = status, title = "Image request could not be completed")
+  let private failure (status: int) = Results.Problem(statusCode = Nullable status, title = "Image request could not be completed")
 
   let retrieve (config: IConfiguration) (authenticate: HttpContext -> Result<Identity,string>) (sessionActive: HttpContext -> bool) (caseId: Guid) study operation (ctx: HttpContext) =
     task {
