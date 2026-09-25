@@ -11,8 +11,9 @@ ALISS_REPORT_CASE_ID=$(uuidgen | tr '[:upper:]' '[:lower:]')
 export ALISS_REPORT_CASE_ID
 # UUID is generated locally, validated before embedding in SQL; no external text.
 case "$ALISS_REPORT_CASE_ID" in *[!a-f0-9-]*|'') exit 1;; esac
+report_study_uid=$(node -e 'process.stdout.write("2.25." + BigInt("0x" + process.env.ALISS_REPORT_CASE_ID.replaceAll("-", "")))')
 ./scripts/compose-local.sh exec -T postgres psql -U aliss_app -d aliss -At --set ON_ERROR_STOP=1 <<SQL >/dev/null
 insert into cases(case_id,clinic_id,study_uid,state,assigned_radiologist_subject_id,created_by_subject_id,version)
-values ('$ALISS_REPORT_CASE_ID','clinic-a','synthetic-report-$ALISS_REPORT_CASE_ID','assigned','10000000-0000-0000-0000-000000000001','synthetic-report-browser',1);
+values ('$ALISS_REPORT_CASE_ID','clinic-a','$report_study_uid','assigned','10000000-0000-0000-0000-000000000001','synthetic-report-browser',1);
 SQL
 exec ./scripts/verify-imaging-browser.sh e2e/reporting.spec.ts --project=chrome --workers=1
