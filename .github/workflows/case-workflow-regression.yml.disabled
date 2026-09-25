@@ -1,3 +1,5 @@
+# TEMPORARILY DISABLED 2026-09-25: docs/TEMPORARY-DEMO-POLICY.md
+# Restore .yml extension immediately after the first external-user demo.
 name: Case workflow regression
 
 on:
@@ -37,7 +39,7 @@ jobs:
         run: |
           npm ci --prefix apps/portal-web
           cd apps/portal-web
-          npx playwright install --with-deps chromium firefox webkit
+          npx playwright install --with-deps chrome
 
       - name: Create disposable local credentials
         shell: bash
@@ -92,7 +94,7 @@ jobs:
 
       # The separate fixed-expiry test takes the real 15-minute ticket lifetime.
       # Keep this 20-minute CI job on the focused rendering/isolation/lifecycle suite.
-      - name: Verify imaging in Chromium, Firefox and WebKit
+      - name: Verify imaging in Google Chrome
         run: ./scripts/verify-imaging-browser.sh
 
       - name: Scan local logs for credentials

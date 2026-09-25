@@ -15,4 +15,4 @@ export ALISS_DEMO_PASSWORD
   npm run test:e2e -- e2e/authenticated-workflow.spec.ts e2e/session-lifecycle.spec.ts --workers=1
 )
 
-echo browser-workflow-ok browsers=chromium,firefox,webkit roles=clinic,dispatcher,administrator,radiologist tenant-isolation=verified cookies=isolated
+echo browser-workflow-ok browser=chrome roles=clinic,dispatcher,administrator,radiologist tenant-isolation=verified cookies=isolated

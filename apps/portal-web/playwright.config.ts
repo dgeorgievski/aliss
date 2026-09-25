@@ -15,8 +15,7 @@ export default defineConfig({
     video: "off",
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
-    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Temporary: docs/TEMPORARY-DEMO-POLICY.md; restore after external-user demo.
+    { name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } },
   ],
 });

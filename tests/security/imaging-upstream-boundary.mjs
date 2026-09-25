@@ -36,7 +36,7 @@ function packets() {
   assert.match(value, /^[0-9]+$/);
   return Number(value);
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chrome" });
 const contexts = [];
 let phase = "login";
 try {

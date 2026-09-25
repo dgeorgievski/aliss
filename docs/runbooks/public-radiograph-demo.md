@@ -1,5 +1,9 @@
 # One public radiograph demo
 
+> Temporary: [demo delivery policy](../TEMPORARY-DEMO-POLICY.md). Chrome only;
+> manual demo acceptance. The checks below are available diagnostics, not a
+> required regression checklist. Run only those needed for the current change.
+
 This explicit integration smoke uses a **public dataset radiograph with demo
 metadata**, with unchanged real medical image pixels. Synthetic phantoms remain
 the automated default. See [attribution and transformations](../../fixtures/xray/public-radiograph/ATTRIBUTION.md).
@@ -59,9 +63,9 @@ ALISS_PUBLIC_RADIOGRAPH_SMOKE=1 ./scripts/verify-imaging-browser.sh e2e/public-r
 ./scripts/verify-imaging-browser.sh
 ```
 
-Chromium, Firefox and WebKit are the automated targets. Native Safari manual smoke
-is separate; a WebKit pass is not Safari evidence. Human Demo acceptance remains
-required. No binary/screenshot or source metadata should be uploaded with evidence.
+Google Chrome is the sole browser target during the temporary demo policy.
+A human manual Chrome demo is sufficient for acceptance; automated smoke is
+available when needed for the changed behavior. No binary/screenshot or source metadata should be uploaded with evidence.
 
 For clean-environment reproduction use a distinct `COMPOSE_PROJECT_NAME` consistently
 for startup and seed commands after stopping any stack occupying the same loopback

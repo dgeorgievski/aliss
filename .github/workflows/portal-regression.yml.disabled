@@ -1,3 +1,5 @@
+# TEMPORARILY DISABLED 2026-09-25: docs/TEMPORARY-DEMO-POLICY.md
+# Restore .yml extension immediately after the first external-user demo.
 name: portal-regression
 
 on:

@@ -25,7 +25,7 @@ const lookup = `${prefix}/dicom-web/studies?limit=101&offset=0&fuzzymatching=fal
 const paths = [`${prefix}/images`, metadata, frame, lookup];
 let checks = 0;
 let phase = "startup";
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chrome" });
 async function session(user) {
   const context = await browser.newContext();
   const page = await context.newPage();
