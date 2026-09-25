@@ -22,6 +22,9 @@ export type AssignmentTarget = { subjectId: string; displayLabel: string };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 
 const knownCodes = new Set([
+  "report-field-too-long",
+  "report-fields-required",
+  "report-final",
   "invalid-study-uid",
   "invalid-dicom",
   "unsupported-dicom",
@@ -328,3 +331,72 @@ export function uploadFiles(
     xhr.send(body);
   });
 }
+
+export type Report = {
+  caseId: string;
+  state: "Draft" | "Final";
+  revision: number;
+  findings: string;
+  impression: string;
+  authorSubjectId: string | null;
+  finalizedAt: string | null;
+};
+export type ClinicCase = CaseItem & { reportAvailable: boolean };
+const isReport = (value: unknown): value is Report =>
+  isObject(value) &&
+  typeof value.caseId === "string" &&
+  (value.state === "Draft" || value.state === "Final") &&
+  Number.isInteger(value.revision) &&
+  Number(value.revision) >= 0 &&
+  typeof value.findings === "string" &&
+  value.findings.length <= 10000 &&
+  typeof value.impression === "string" &&
+  value.impression.length <= 10000 &&
+  (value.authorSubjectId === null ||
+    typeof value.authorSubjectId === "string") &&
+  (value.finalizedAt === null || typeof value.finalizedAt === "string");
+export const getReport = (id: string, signal?: AbortSignal) =>
+  request(`/bff/cases/${encodeURIComponent(id)}/report`, isReport, signal);
+export const saveReport = (
+  id: string,
+  revision: number,
+  findings: string,
+  impression: string,
+  token: string,
+  signal?: AbortSignal,
+) =>
+  mutate(
+    `/bff/cases/${encodeURIComponent(id)}/report`,
+    "PUT",
+    { findings, impression },
+    token,
+    isReport,
+    { "If-Match": `"${revision}"` },
+    signal,
+  );
+export const finalizeReport = (
+  id: string,
+  revision: number,
+  token: string,
+  signal?: AbortSignal,
+) =>
+  mutate(
+    `/bff/cases/${encodeURIComponent(id)}/report/finalize`,
+    "POST",
+    {},
+    token,
+    isReport,
+    { "If-Match": `"${revision}"` },
+    signal,
+  );
+export const getClinicCases = (signal?: AbortSignal, cursor?: string | null) =>
+  request(
+    `/bff/cases/mine?limit=25${cursorQuery(cursor)}`,
+    pageGuard(
+      (value): value is ClinicCase =>
+        isObject(value) &&
+        typeof value.reportAvailable === "boolean" &&
+        isCase(value),
+    ),
+    signal,
+  );

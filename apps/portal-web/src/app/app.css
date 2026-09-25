@@ -82,3 +82,39 @@ progress {
   width: min(100%, 30rem);
   margin-block: 1rem;
 }
+
+textarea {
+  font: inherit;
+  padding: 0.65rem;
+  resize: vertical;
+}
+textarea:focus-visible {
+  outline: 0.2rem solid #155eef;
+  outline-offset: 0.15rem;
+}
+.report-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media print {
+  body {
+    background: white;
+    color: black;
+  }
+  main {
+    max-width: none;
+    padding: 0;
+  }
+  header,
+  .no-print,
+  .report-editor {
+    display: none !important;
+  }
+  section {
+    margin: 0;
+    padding: 0;
+  }
+  .final-report dd {
+    overflow-wrap: anywhere;
+  }
+}

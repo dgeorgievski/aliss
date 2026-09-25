@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { getCase, type CaseItem } from "../../api/client";
 
 export function CaseDetailPage() {
@@ -36,6 +36,11 @@ export function CaseDetailPage() {
             <dt>Version</dt>
             <dd>{item.version}</dd>
           </dl>
+          <p>
+            <Link to={`/cases/${encodeURIComponent(item.caseId)}/report`}>
+              Open report
+            </Link>
+          </p>
           {item.state === "Assigned" &&
             (import.meta.env.DEV ? (
               <p>
