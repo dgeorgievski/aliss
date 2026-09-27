@@ -78,7 +78,8 @@ Human Chrome acceptance remains a separate Demo decision.
 ## Bounded walkthrough decisions
 
 The initial walkthrough was source/runbook inspection because no stack was running.
-These are source-confirmed corrections, awaiting the live Chrome walkthrough:
+The source-confirmed corrections below were subsequently exercised by the
+Developer walkthrough and independent Chrome cycles linked in the current status.
 
 | Screen/action | Demonstrable friction | Smallest correction | Acceptance criteria |
 | --- | --- | --- | --- |
@@ -94,41 +95,49 @@ The reporting dependency is accepted and merged: issue #27 / PR #28. Browser upl
 is accepted and merged: issue #25 / PR #26. No new report state, backend lifecycle,
 end-user deletion feature or platform redesign is introduced.
 
-### Local startup blocker observed on 2026-09-27
+## Current verified state, 2026-09-27
 
-The first preparation attempts built the images but Docker could not create the
-remaining dedicated network: `all predefined address pools have been fully
-subnetted`. The dedicated `aliss29-presentation_imaging` network and ownership
-marker remain from partial startup; no dedicated containers or persisted volumes
-were created. No live walkthrough or two-cycle rehearsal is claimed.
+At source commit `28bb9a69ebc520635b6b8ad0bfb04e1d52016c3d`, the
+[Developer walkthrough](https://github.com/dgeorgievski/aliss/issues/29#issuecomment-5858897927)
+and [independent QAS](https://github.com/dgeorgievski/aliss/issues/29#issuecomment-5859021950)
+completed the scoped technical checks.
+[Final Security review](https://github.com/dgeorgievski/aliss/issues/29#issuecomment-5859060048)
+also passed its scoped review; human acceptance remains pending. QAS completed two real Chrome
+upload → create → assign → OHIF view → save/reopen draft → finalize → clinic read
+cycles, separated by the guarded reset and using the same unchanged synthetic
+upload. The checkpoints record exact image IDs, test results and limitations.
 
-Stop and ask the local operator to resolve Docker network capacity. Do not prune,
-remove unrelated networks, or change daemon configuration as an implicit reset
-step. Once the operator resolves capacity and authorizes resumption, rerun the
-same guarded command; it will preview and require confirmation before removing
-only the remaining owned demo resources and preparing the complete fresh stack.
+The local `aliss29-presentation` runtime at `http://127.0.0.1:8080` now contains
+cycle 2's synthetic study, case and finalized fictional report; it is **not empty**.
+Before presenting a fresh upload of the same study, run the preparation command
+above, review its inventory and confirm the project. Human Chrome acceptance
+remains pending; automated verification does not accept the demo.
 
-Human-authorized retries after restarting the Docker host again reached the guarded
-project preview and confirmation, then failed at startup. A fixed allowlisted
-diagnostic now confirms the same address-pool exhaustion without printing raw
-subprocess output. Current partial state is the owned
-`aliss29-presentation_edge` network (replacing the original partial imaging network)
-and preserved ownership marker; no dedicated containers or volumes exist. Runtime
-work stopped again. The operator must resolve Docker network capacity before the
-walkthrough; restarting the host alone did not resolve this observed failure.
+QAS observed unchanged unrelated resource metadata and protected credential/fixture
+bytes and permissions across reset. Four anonymous volumes from the earlier failed
+attempt remain untouched and unmounted. Their deletion is not part of this reset
+and would require a separate scoped operator decision.
 
-### Migration scratch storage correction, 2026-09-27
+## Resolved startup history and prevention
 
-After the operator increased the Colima network pool, startup passed network
-creation and the service/migration chain. The final inventory then correctly
-refused four anonymous volumes inherited from the PostgreSQL image by its four
-completed migration containers. The workflow did not report readiness.
+Initial attempts and retries after a host restart failed with Docker address-pool
+exhaustion, leaving only partial owned networks and the ownership marker. The
+operator then increased Colima's network pool and purged the old pool; subsequent
+startup passed network creation. Those earlier partial states are historical.
+Never prune unrelated resources or change daemon configuration as an implicit
+preparation step; resolve any recurrence through a scoped operator decision.
 
-Migration services now explicitly mount `/var/lib/postgresql/data` as tmpfs:
-they run only `psql` against the database service and need no local database.
-The reset validates this exact scratch mount and continues to refuse anonymous
-volumes. Existing anonymous-volume attachments are not automatically adopted or
-removed by this correction. A separate scoped operator decision is required for
-recovery of the already-created migration containers; preserve their anonymous
-volumes unless deletion is explicitly authorized. No global cleanup is part of
-this command.
+The first successful service startup exposed another guarded refusal: the
+PostgreSQL image had created anonymous `/var/lib/postgresql/data` volumes for four
+completed `psql` migration containers. Migration services now explicitly use tmpfs
+at that otherwise unused path, and the reset validates it while continuing to
+refuse anonymous mounts. They access the database service rather than storing a
+local database.
+
+Under [explicit human approval](https://github.com/dgeorgievski/aliss/issues/29#issuecomment-5858850884),
+only those four revalidated stopped migration containers were removed, without
+force or volume deletion. The four anonymous volumes were preserved. The ordinary
+guarded command then rebuilt successfully, verified empty database/archive state
+and preserved protected inputs; QAS independently repeated the reset between its
+two cycles. This one-off approved recovery is not a general bypass or permission
+to adopt unknown resources, edit the ownership marker or broaden cleanup.
