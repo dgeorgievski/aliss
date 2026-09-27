@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -168,7 +169,7 @@ export function UploadStudyPage() {
         setError(
           reason instanceof ApiError && reason.code === "duplicate-case"
             ? uploadError(reason)
-            : "Case creation could not be confirmed. Retry Create case; a study can have only one case.",
+            : "Case creation could not be confirmed. Check Clinic cases before trying again; the request may already have succeeded.",
         );
         setPhase("ready");
       }
@@ -271,7 +272,10 @@ export function UploadStudyPage() {
         upload.
       </p>
       <p>
-        <a href="/create">Use an available demo study instead</a>
+        <Link to="/clinic-cases">Back to clinic cases</Link>
+      </p>
+      <p>
+        <Link to="/create">Use an available demo study instead</Link>
       </p>
     </section>
   );

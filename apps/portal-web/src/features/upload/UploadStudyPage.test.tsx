@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UploadStudyPage, validateSelection } from "./UploadStudyPage";
 import {
@@ -46,7 +47,11 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 test("picker enables case creation only after accepted batch and blocks repeated creation", async () => {
-  render(<UploadStudyPage />);
+  render(
+    <MemoryRouter>
+      <UploadStudyPage />
+    </MemoryRouter>,
+  );
   expect(screen.queryByRole("button", { name: "Create case" })).toBeNull();
   fireEvent.change(screen.getByLabelText("DICOM files"), {
     target: { files: [file] },
@@ -68,7 +73,11 @@ test("drop failure publishes no case control and retries the same upload", async
   vi.mocked(uploadFiles).mockRejectedValueOnce(
     new ApiError(503, "upload-failed"),
   );
-  render(<UploadStudyPage />);
+  render(
+    <MemoryRouter>
+      <UploadStudyPage />
+    </MemoryRouter>,
+  );
   fireEvent.drop(screen.getByRole("region", { name: "DICOM file drop area" }), {
     dataTransfer: { files: [file] },
   });
@@ -88,7 +97,11 @@ test("drop failure publishes no case control and retries the same upload", async
 });
 test("unmount aborts pending transfer and never creates a case", async () => {
   vi.mocked(uploadFiles).mockImplementation(() => new Promise(() => {}));
-  const view = render(<UploadStudyPage />);
+  const view = render(
+    <MemoryRouter>
+      <UploadStudyPage />
+    </MemoryRouter>,
+  );
   fireEvent.change(screen.getByLabelText("DICOM files"), {
     target: { files: [file] },
   });

@@ -254,3 +254,66 @@ test("changing report route cannot expose the previous case while the next reque
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(screen.queryByDisplayValue(draft.findings)).not.toBeInTheDocument();
 });
+
+test.each([409, 503])(
+  "save response %s preserves edits and gives safe conflict or uncertain-outcome guidance",
+  async (status) => {
+    let finish!: (response: Response) => void;
+    const mutations = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (init?.method === "PUT") return mutations();
+        return new Response(
+          JSON.stringify(path === "/auth/session" ? session : draft),
+        );
+      }),
+    );
+    mount();
+    fireEvent.change(await screen.findByLabelText("Findings"), {
+      target: { value: "Retained fictional changes" },
+    });
+    const form = screen
+      .getByRole("button", { name: "Save draft" })
+      .closest("form")!;
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(mutations).toHaveBeenCalledOnce();
+    await act(async () =>
+      finish(
+        new Response(
+          JSON.stringify({
+            code: status === 409 ? "stale-etag" : "persistence-unavailable",
+          }),
+          { status },
+        ),
+      ),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      status === 409
+        ? "no changes were overwritten"
+        : "saved outcome is unknown",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Reload the saved report/,
+    );
+    expect(screen.getByLabelText("Findings")).toHaveValue(
+      "Retained fictional changes",
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload saved report" }),
+    );
+    expect(window.confirm).toHaveBeenCalled();
+    expect(screen.getByLabelText("Findings")).toHaveValue(
+      "Retained fictional changes",
+    );
+  },
+);

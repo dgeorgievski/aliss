@@ -231,11 +231,13 @@ export async function assignCase(
   caseItem: CaseItem,
   subjectId: string,
   token: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetch(
     `/bff/cases/${encodeURIComponent(caseItem.caseId)}/assignment`,
     {
       method: "PUT",
+      signal,
       cache: "no-store",
       credentials: "same-origin",
       headers: {

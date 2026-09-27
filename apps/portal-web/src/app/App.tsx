@@ -1,3 +1,4 @@
+import { roleLabel } from "./presentation";
 import { ReportPage } from "../features/reporting/ReportPage";
 import { ClinicCasesPage } from "../features/reporting/ClinicCasesPage";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
@@ -61,6 +62,7 @@ function Shell() {
         <strong>Aliss</strong>
         {session.authenticated && (
           <>
+            <span>Signed in as {roleLabel[session.role]}</span>
             <nav aria-label="Workflow">
               {session.role === "clinic-user" && (
                 <>

@@ -25,6 +25,7 @@ export function ReportPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const locked = useRef(false);
   const dirty =
     !!edit &&
     edit.report.state === "Draft" &&
@@ -114,12 +115,14 @@ export function ReportPage() {
     setEdit(next);
   };
   const reload = async () => {
+    if (locked.current) return;
     if (
       dirty &&
       !window.confirm("Discard your unsaved changes and load the saved report?")
     )
       return;
     const signal = controller.current?.signal;
+    locked.current = true;
     setBusy(true);
     try {
       const report = await getReport(caseId, signal);
@@ -148,11 +151,12 @@ export function ReportPage() {
         } else setError("Could not reload. Your edits remain here.");
       }
     } finally {
+      locked.current = false;
       if (!signal?.aborted) setBusy(false);
     }
   };
   const submit = async (finalize: boolean) => {
-    if (!edit || !session?.authenticated || busy) return;
+    if (!edit || !session?.authenticated || locked.current) return;
     if (edit.findings.length > 10000 || edit.impression.length > 10000) {
       setError("Each field must be at most 10,000 UTF-16 code units.");
       return;
@@ -177,6 +181,7 @@ export function ReportPage() {
     )
       return;
     const signal = controller.current?.signal;
+    locked.current = true;
     setBusy(true);
     setError("");
     try {
@@ -219,9 +224,14 @@ export function ReportPage() {
             ? "Session security verification failed. Your edits remain here. Recheck session, then retry."
             : failure instanceof ApiError && [409, 412].includes(failure.status)
               ? "The report changed or was finalized. Your edits remain here. Reload the saved report to reconcile; no changes were overwritten."
-              : "The request did not complete successfully. Your edits remain here. Retry or reload to check the saved revision.",
+              : failure instanceof ApiError &&
+                  failure.status >= 400 &&
+                  failure.status < 500
+                ? "The request was rejected. Your edits remain here. Check the required fields and recheck your session before saving again."
+                : "The saved outcome is unknown because confirmation was interrupted. Your edits remain here. Reload the saved report to check its revision before saving or finalizing again; reloading asks before discarding your edits.",
         );
     } finally {
+      locked.current = false;
       if (!signal?.aborted) setBusy(false);
     }
   };
@@ -258,7 +268,7 @@ export function ReportPage() {
       )}
       {!edit && !error && <p role="status">Loading report…</p>}
       {!edit && error && (
-        <button type="button" onClick={() => void reload()}>
+        <button type="button" disabled={busy} onClick={() => void reload()}>
           Retry loading report
         </button>
       )}

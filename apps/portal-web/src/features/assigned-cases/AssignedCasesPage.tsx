@@ -11,11 +11,20 @@ export function AssignedCasesPage() {
     const controller = new AbortController();
     void getAssignedCases(controller.signal)
       .then((page) => {
+        if (controller.signal.aborted) return;
         setCases(page.items);
         setNextCursor(page.nextCursor);
-        setStatus(page.items.length ? "" : "No cases are assigned to you.");
+        setStatus(
+          page.items.length
+            ? ""
+            : "No cases are assigned to you yet. A Dispatcher assigns cases after the clinic uploads a study and creates a case.",
+        );
       })
-      .catch(() => setStatus("The assigned worklist is unavailable."));
+      .catch(() =>
+        setStatus(
+          "Assigned cases could not be loaded. Reload this page to check your latest worklist.",
+        ),
+      );
     return () => controller.abort();
   }, []);
   const loadMore = async () => {
@@ -26,7 +35,9 @@ export function AssignedCasesPage() {
       setCases((previous) => [...previous, ...page.items]);
       setNextCursor(page.nextCursor);
     } catch {
-      setStatus("The assigned worklist is unavailable.");
+      setStatus(
+        "Assigned cases could not be loaded. Reload this page to check your latest worklist.",
+      );
     } finally {
       setLoading(false);
     }
@@ -36,7 +47,10 @@ export function AssignedCasesPage() {
     <section>
       <h1>Assigned cases</h1>
       {status && <p role="status">{status}</p>}
-      <ul>
+      <p>
+        Open an assigned case to view its images and prepare or read its report.
+      </p>
+      <ul className="case-list">
         {cases.map((item) => (
           <li key={item.caseId}>
             <Link to={`/cases/${encodeURIComponent(item.caseId)}`}>

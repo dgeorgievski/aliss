@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   createCase,
@@ -16,8 +17,11 @@ export function CreateCasePage() {
   const [created, setCreated] = useState<CaseItem | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+  const request = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    request.current = controller;
     void getDemoStudies(controller.signal)
       .then(({ items }) => {
         if (!controller.signal.aborted) setStudies(items);
@@ -35,36 +39,51 @@ export function CreateCasePage() {
   }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session?.authenticated || !selected || busy) return;
+    if (!session?.authenticated || !selected || locked.current) return;
+    locked.current = true;
+    const signal = request.current?.signal;
     setError("");
     setCreated(null);
     setBusy(true);
     try {
-      setCreated(await createCase(selected, session.antiforgeryToken));
+      const result = await createCase(
+        selected,
+        session.antiforgeryToken,
+        signal,
+      );
+      if (signal?.aborted) return;
+      setCreated(result);
       setStudies((items) =>
         items.filter((item) => item.demoStudyId !== selected),
       );
       setSelected("");
     } catch (reason) {
+      if (signal?.aborted) return;
       setError(
         reason instanceof ApiError && reason.code === "duplicate-case"
-          ? "A case already uses that demo study. Select another study."
+          ? "A case already uses that demo study. Check Clinic cases for its saved state before selecting another study."
           : reason instanceof ApiError && reason.code === "demo-study-not-found"
             ? "That demo study is no longer available. Reload this page."
-            : "The case could not be created.",
+            : reason instanceof ApiError &&
+                reason.status >= 400 &&
+                reason.status < 500
+              ? "The request was rejected. Recheck your session and available studies before trying again."
+              : "Case creation could not be confirmed. Check Clinic cases before trying again; the request may already have succeeded.",
       );
     } finally {
-      setBusy(false);
+      locked.current = false;
+      if (!signal?.aborted) setBusy(false);
     }
   };
   return (
     <section>
-      <h1>Create a demo case</h1>
+      <h1>Create case</h1>
       {loading && <p role="status">Loading demo studies…</p>}
       {!loading && !error && studies.length === 0 && (
         <p>
-          No demo studies are available. Seed the demo studies using the
-          documented startup commands.
+          No unused studies are available.{" "}
+          <Link to="/upload">Upload a study</Link> to begin, or check Clinic
+          cases for an existing case.
         </p>
       )}
       <form
@@ -96,8 +115,14 @@ export function CreateCasePage() {
           {error}
         </p>
       )}
+      <p>
+        <Link to="/clinic-cases">Back to clinic cases</Link>
+      </p>
       {created && (
-        <p role="status">Case created. Reference: {created.caseId}</p>
+        <p role="status">
+          Case created. Reference: {created.caseId}. A Dispatcher can now assign
+          it.
+        </p>
       )}
     </section>
   );

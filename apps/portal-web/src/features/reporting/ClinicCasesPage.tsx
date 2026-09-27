@@ -1,3 +1,4 @@
+import { assignmentLabel } from "../../app/presentation";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getClinicCases, type ClinicCase } from "../../api/client";
@@ -18,7 +19,10 @@ export function ClinicCasesPage() {
         }
       })
       .catch(() => {
-        if (!request.signal.aborted) setError("Clinic cases are unavailable.");
+        if (!request.signal.aborted)
+          setError(
+            "Clinic cases could not be loaded. Reload this page to check the latest saved state.",
+          );
       })
       .finally(() => {
         if (!request.signal.aborted) setBusy(false);
@@ -35,7 +39,8 @@ export function ClinicCasesPage() {
         setCursor(page.nextCursor);
       }
     } catch {
-      if (!signal?.aborted) setError("Could not load more cases.");
+      if (!signal?.aborted)
+        setError("More cases could not be loaded. Try Load more cases again.");
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
@@ -46,13 +51,16 @@ export function ClinicCasesPage() {
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Loading cases…</p>}
       {!busy && !items.length && !error && (
-        <p>No cases yet. Upload a study to begin.</p>
+        <p>
+          No cases yet. <Link to="/upload">Upload a study</Link>, then create
+          its case for assignment.
+        </p>
       )}
       <ul className="case-list">
         {items.map((item) => (
           <li key={item.caseId}>
             <span>Case {item.caseId}</span>
-            <span>{item.state}</span>
+            <span>Assignment: {assignmentLabel(item.state)}</span>
             {item.reportAvailable ? (
               <Link to={`/cases/${encodeURIComponent(item.caseId)}/report`}>
                 Open finalized report

@@ -324,7 +324,7 @@ test("study selection posts only the opaque catalog ID and removes the used opti
 test.each([
   [
     "duplicate-case",
-    "A case already uses that demo study. Select another study.",
+    "A case already uses that demo study. Check Clinic cases for its saved state before selecting another study.",
   ],
   [
     "demo-study-not-found",
