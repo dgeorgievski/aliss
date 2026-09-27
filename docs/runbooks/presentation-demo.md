@@ -116,3 +116,19 @@ subprocess output. Current partial state is the owned
 and preserved ownership marker; no dedicated containers or volumes exist. Runtime
 work stopped again. The operator must resolve Docker network capacity before the
 walkthrough; restarting the host alone did not resolve this observed failure.
+
+### Migration scratch storage correction, 2026-09-27
+
+After the operator increased the Colima network pool, startup passed network
+creation and the service/migration chain. The final inventory then correctly
+refused four anonymous volumes inherited from the PostgreSQL image by its four
+completed migration containers. The workflow did not report readiness.
+
+Migration services now explicitly mount `/var/lib/postgresql/data` as tmpfs:
+they run only `psql` against the database service and need no local database.
+The reset validates this exact scratch mount and continues to refuse anonymous
+volumes. Existing anonymous-volume attachments are not automatically adopted or
+removed by this correction. A separate scoped operator decision is required for
+recovery of the already-created migration containers; preserve their anonymous
+volumes unless deletion is explicitly authorized. No global cleanup is part of
+this command.

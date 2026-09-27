@@ -23,6 +23,7 @@ BINDS = {
         ('migrate', '002_portal_discovery.sql'), ('migrate-imaging', '003_synthetic_imaging.sql'),
         ('migrate-upload', '004_browser_upload.sql'), ('migrate-reporting', '005_basic_reporting.sql')]},
 }
+MIGRATIONS = {'migrate', 'migrate-imaging', 'migrate-upload', 'migrate-reporting'}
 STORAGE = {'postgres': {'/var/lib/postgresql/data': 'aliss-postgres'}, 'orthanc': {'/var/lib/orthanc/db': 'aliss-synthetic-archive'}}
 
 class Refused(Exception):
@@ -80,6 +81,11 @@ class Demo:
                 entry = config[kind][key]
                 require(entry.get('name') == f'{PROJECT}_{key}' and not entry.get('external') and not entry.get('driver_opts'), 'Custom/external Compose storage or network refused.')
         for service, entry in config['services'].items():
+            temporary = entry.get('tmpfs', [])
+            if service in MIGRATIONS:
+                require(temporary == ['/var/lib/postgresql/data'], 'Migration scratch storage must use the fixed tmpfs mount.')
+            for target in temporary:
+                self.mount(service, 'tmpfs', '', target.split(':', 1)[0], True, configured=True)
             expected = set(BINDS.get(service, {})) | set(STORAGE.get(service, {}))
             require({v['target'] for v in entry.get('volumes', [])} == expected, 'Missing or unexpected Compose storage mount.')
             for mount in entry.get('volumes', []):
@@ -95,7 +101,7 @@ class Demo:
             expected = STORAGE.get(service, {}).get(target)
             require(expected is not None and source == (expected if configured else f'{PROJECT}_{expected}'), 'Unexpected named/anonymous volume refused.')
         elif kind == 'tmpfs':
-            require(service in {'api', 'portal'} and target == '/tmp', 'Unexpected temporary mount refused.')
+            require((service in {'api', 'portal'} and target == '/tmp') or (service in MIGRATIONS and target == '/var/lib/postgresql/data'), 'Unexpected temporary mount refused.')
         else:
             raise Refused('Unsupported mount type.')
 

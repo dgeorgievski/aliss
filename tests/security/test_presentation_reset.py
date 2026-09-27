@@ -113,6 +113,28 @@ class GuardTests(unittest.TestCase):
         for mount in [{'Type': 'bind', 'Source': '/host', 'Destination': '/data', 'RW': True}, {'Type': 'volume', 'Name': 'anonymous', 'Destination': '/var/lib/postgresql/data', 'RW': True}]:
             self.demo.objects['containers'] = [container(mounts=[mount])]
             with self.assertRaises(m.Refused): self.demo.inventory()
+    def test_migration_scratch_tmpfs_allowed_but_anonymous_storage_refused(self):
+        for service in m.MIGRATIONS:
+            self.demo.mount(service, 'tmpfs', '', '/var/lib/postgresql/data', True)
+            with self.assertRaisesRegex(m.Refused, 'anonymous'):
+                self.demo.mount(service, 'volume', 'anonymous', '/var/lib/postgresql/data', True)
+            with self.assertRaisesRegex(m.Refused, 'temporary'):
+                self.demo.mount(service, 'tmpfs', '', '/unexpected', True)
+        with self.assertRaisesRegex(m.Refused, 'temporary'):
+            self.demo.mount('postgres', 'tmpfs', '', '/var/lib/postgresql/data', True)
+
+    def test_missing_migration_tmpfs_refused_before_mutation(self):
+        services = {name: {'volumes': []} for name in m.SERVICES}
+        config = {'name': m.PROJECT, 'services': services,
+                  'networks': {k: {'name': f'{m.PROJECT}_{k}'} for k in m.NETWORKS},
+                  'volumes': {k: {'name': f'{m.PROJECT}_{k}'} for k in m.VOLUMES - {'aliss-synthetic-seed'}}}
+        # Put a migration first to isolate its absent scratch-storage validation.
+        config['services'] = {'migrate': services.pop('migrate'), **services}
+        with patch.object(self.demo, 'compose', return_value=json.dumps(config)):
+            with self.assertRaisesRegex(m.Refused, 'scratch storage'):
+                m.Demo.configuration(self.demo)
+        self.assertFalse(any(c[0] == 'rm' for c in self.demo.commands))
+
     def test_changed_inventory_after_confirmation_refused(self):
         def answer(_):
             self.demo.objects['volumes'] = [volume()]
