@@ -94,7 +94,7 @@ The reporting dependency is accepted and merged: issue #27 / PR #28. Browser upl
 is accepted and merged: issue #25 / PR #26. No new report state, backend lifecycle,
 end-user deletion feature or platform redesign is introduced.
 
-### Current local environment blocker (2026-09-27)
+### Local startup blocker observed on 2026-09-27
 
 The first preparation attempts built the images but Docker could not create the
 remaining dedicated network: `all predefined address pools have been fully
@@ -107,3 +107,12 @@ remove unrelated networks, or change daemon configuration as an implicit reset
 step. Once the operator resolves capacity and authorizes resumption, rerun the
 same guarded command; it will preview and require confirmation before removing
 only the remaining owned demo resources and preparing the complete fresh stack.
+
+Human-authorized retries after restarting the Docker host again reached the guarded
+project preview and confirmation, then failed at startup. A fixed allowlisted
+diagnostic now confirms the same address-pool exhaustion without printing raw
+subprocess output. Current partial state is the owned
+`aliss29-presentation_edge` network (replacing the original partial imaging network)
+and preserved ownership marker; no dedicated containers or volumes exist. Runtime
+work stopped again. The operator must resolve Docker network capacity before the
+walkthrough; restarting the host alone did not resolve this observed failure.

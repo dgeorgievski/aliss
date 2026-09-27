@@ -168,4 +168,25 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), b'fixture-or-credential')
         self.assertFalse(any('prune' in c or 'down' in c for c in self.demo.commands))
 
+class SanitizedDiagnostics(unittest.TestCase):
+    def test_address_pool_failure_is_actionable_without_raw_output(self):
+        with patch.object(m.subprocess, 'run') as run:
+            run.return_value.returncode = 1
+            run.return_value.stdout = 'private-output'
+            run.return_value.stderr = 'private-detail all predefined address pools have been fully subnetted'
+            with self.assertRaises(m.Refused) as failure:
+                m.Demo({}).run(['docker', 'compose'])
+            self.assertIn('network address pools are exhausted', str(failure.exception))
+            self.assertNotIn('private', str(failure.exception))
+
+    def test_unknown_failure_does_not_relay_raw_output(self):
+        with patch.object(m.subprocess, 'run') as run:
+            run.return_value.returncode = 1
+            run.return_value.stdout = 'private-output'
+            run.return_value.stderr = 'private-detail'
+            with self.assertRaises(m.Refused) as failure:
+                m.Demo({}).run(['docker', 'compose'])
+            self.assertIn('preflight command failed', str(failure.exception))
+            self.assertNotIn('private', str(failure.exception))
+
 if __name__ == '__main__': unittest.main()

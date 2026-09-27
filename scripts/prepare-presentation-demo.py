@@ -47,7 +47,13 @@ class Demo:
 
     def run(self, args):
         result = subprocess.run(args, cwd=ROOT, env=self.env, capture_output=True, text=True)
-        require(result.returncode == 0, f'{self.stage} command failed. Resolve local prerequisites and rerun this same guarded command; no automatic recovery was attempted.')
+        if result.returncode != 0:
+            # Only fixed allowlisted diagnoses may reach operator output. Never
+            # relay raw subprocess output, resolved config, or credential values.
+            detail = result.stderr + result.stdout
+            if 'all predefined address pools have been fully subnetted' in detail:
+                raise Refused('Docker network address pools are exhausted. Ask the local operator to resolve network capacity; do not prune unrelated resources. Rerun this guarded command only after resolution.')
+            raise Refused(f'{self.stage} command failed. Resolve local prerequisites and rerun this same guarded command; no automatic recovery was attempted.')
         return result.stdout.strip()
 
     def docker(self, *args):
