@@ -310,7 +310,7 @@ module Program =
             | Some value -> match value.Split('|') with | [| timestamp; caseId |] -> DateTimeOffset.Parse(timestamp), Guid.Parse(caseId) | _ -> raise (FormatException())
             | None -> DateTimeOffset.MinValue, Guid.Empty
           use connection = openConn config
-          use command = new NpgsqlCommand("select case_id,version,created_at,state,exists(select 1 from case_reports r where r.case_id=cases.case_id and r.state='Final') from cases where clinic_id=@clinic and (created_at,case_id)>(@after,@after_id) order by created_at,case_id limit @take", connection)
+          use command = new NpgsqlCommand("select case_id,version,created_at,state,exists(select 1 from case_report_heads r where r.case_id=cases.case_id and r.current_version is not null) from cases where clinic_id=@clinic and (created_at,case_id)>(@after,@after_id) order by created_at,case_id limit @take", connection)
           command.Parameters.AddWithValue("clinic", actor.Clinic) |> ignore
           command.Parameters.AddWithValue("after", afterTime) |> ignore
           command.Parameters.AddWithValue("after_id", afterId) |> ignore
@@ -591,6 +591,10 @@ module Program =
     let reportSessionActive (context:HttpContext) = ticketStore.RemainingForEpoch(context.User.FindFirstValue "session_epoch").IsSome
     app.MapGet("/bff/cases/mine", Func<HttpContext,IResult>(clinicCases app.Configuration cursorCodec portalScheme reportSessionActive)) |> ignore
     app.MapGet("/bff/cases/{caseId:guid}/report", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.get app.Configuration (authenticate portalScheme) reportSessionActive caseId ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/report/draft", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.getSelected app.Configuration (authenticate portalScheme) reportSessionActive caseId (Some 0L) ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/report/versions", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.history app.Configuration (authenticate portalScheme) reportSessionActive caseId ctx)) |> ignore
+    app.MapGet("/bff/cases/{caseId:guid}/report/versions/{version:long}", Func<HttpContext,Guid,int64,IResult>(fun ctx caseId version -> Reports.getSelected app.Configuration (authenticate portalScheme) reportSessionActive caseId (Some (if version=0L then -1L else version)) ctx)) |> ignore
+    app.MapPost("/bff/cases/{caseId:guid}/report/amendments", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.beginAmendment app.Configuration (authenticate portalScheme) antiforgery reportSessionActive caseId ctx)) |> ignore
     app.MapPut("/bff/cases/{caseId:guid}/report", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.mutate app.Configuration (authenticate portalScheme) antiforgery reportSessionActive false caseId ctx)) |> ignore
     app.MapPost("/bff/cases/{caseId:guid}/report/finalize", Func<HttpContext,Guid,IResult>(fun ctx caseId -> Reports.mutate app.Configuration (authenticate portalScheme) antiforgery reportSessionActive true caseId ctx)) |> ignore
     app.MapGet("/bff/demo-studies", Func<HttpContext, IResult>(demoStudies app.Configuration)) |> ignore

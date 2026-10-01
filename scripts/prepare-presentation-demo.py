@@ -15,15 +15,15 @@ PROJECT = 'aliss29-presentation'
 LABEL = 'com.docker.compose.'
 VOLUMES = {'aliss-postgres', 'aliss-synthetic-archive', 'aliss-synthetic-seed'}
 NETWORKS = {'edge', 'aliss', 'imaging'}
-SERVICES = {'postgres', 'keycloak', 'api', 'portal', 'orthanc', 'migrate', 'migrate-imaging', 'migrate-upload', 'migrate-reporting'}
+SERVICES = {'postgres', 'keycloak', 'api', 'portal', 'orthanc', 'migrate', 'migrate-imaging', 'migrate-upload', 'migrate-reporting', 'migrate-report-amendments'}
 BINDS = {
     'postgres': {'/docker-entrypoint-initdb.d/001_case_workflow.sql': 'deploy/local/postgres/001_case_workflow.sql'},
     'keycloak': {'/opt/keycloak/data/import/realm-aliss.json': 'deploy/local/keycloak/realm-aliss.json'},
     **{name: {f'/migrations/{file}': f'deploy/local/postgres/{file}'} for name, file in [
         ('migrate', '002_portal_discovery.sql'), ('migrate-imaging', '003_synthetic_imaging.sql'),
-        ('migrate-upload', '004_browser_upload.sql'), ('migrate-reporting', '005_basic_reporting.sql')]},
+        ('migrate-upload', '004_browser_upload.sql'), ('migrate-reporting', '005_basic_reporting.sql'), ('migrate-report-amendments', '006_report_amendments.sql')]},
 }
-MIGRATIONS = {'migrate', 'migrate-imaging', 'migrate-upload', 'migrate-reporting'}
+MIGRATIONS = {'migrate', 'migrate-imaging', 'migrate-upload', 'migrate-reporting', 'migrate-report-amendments'}
 STORAGE = {'postgres': {'/var/lib/postgresql/data': 'aliss-postgres'}, 'orthanc': {'/var/lib/orthanc/db': 'aliss-synthetic-archive'}}
 
 class Refused(Exception):
@@ -190,7 +190,7 @@ class Demo:
         self.stage = 'identity initialization'
         self.run([str(ROOT / 'scripts/seed-passwords.sh')])
         self.stage = 'empty-state verification'
-        tables = ['cases', 'demo_studies', 'demo_instances', 'study_uploads', 'upload_uid_claims', 'case_reports', 'audit_events', 'report_audit_events', 'upload_events', 'image_access_decisions']
+        tables = ['cases', 'demo_studies', 'demo_instances', 'study_uploads', 'upload_uid_claims', 'case_reports', 'case_report_heads', 'case_report_drafts', 'case_report_versions', 'audit_events', 'report_audit_events', 'upload_events', 'image_access_decisions']
         query = 'SELECT ' + '+'.join(f'(SELECT count(*) FROM {t})' for t in tables) + ';'
         require(self.compose('exec', '-T', 'postgres', 'psql', '-U', 'aliss_app', '-d', 'aliss', '-Atc', query) == '0', 'Database is not at the expected empty starting state.')
         probe = "import os,json,urllib.request; r=urllib.request.Request('http://127.0.0.1:8042/statistics'); import base64; r.add_header('Authorization','Basic '+base64.b64encode(('aliss:'+json.loads(os.environ['ORTHANC__REGISTERED_USERS'])['aliss']).encode()).decode()); d=json.load(urllib.request.urlopen(r)); assert all(d[k]==0 for k in ['CountStudies','CountSeries','CountInstances'])"

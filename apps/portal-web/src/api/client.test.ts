@@ -1,5 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, assignCase, getAssignedCases, getSession } from "./client";
+import {
+  ApiError,
+  assignCase,
+  getAssignedCases,
+  getSession,
+  getReport,
+  getReportHistory,
+} from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -130,4 +137,55 @@ test("upload uses CSRF, safe filenames, actual byte progress and abort cleanup",
   controller.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(xhr.abort).toHaveBeenCalledOnce();
+});
+
+const finalizedReport = {
+  caseId: "fictional-case",
+  state: "Final",
+  revision: 1,
+  findings: "Fictional findings",
+  impression: "Fictional impression",
+  authorSubjectId: "fictional-author",
+  finalizedAt: "2026-10-01T12:00:00Z",
+  versionNumber: 1,
+  currentVersion: 1,
+  predecessorVersion: null,
+  amendmentReason: null,
+  contentSha256: "a".repeat(64),
+  hashFormat: "aliss-report-content-v1",
+};
+test.each([
+  { contentSha256: "invalid" },
+  { hashFormat: "unknown-format" },
+  { versionNumber: Number.MAX_SAFE_INTEGER + 1 },
+  { amendmentReason: "x".repeat(10001) },
+])("rejects malformed protected final metadata %j", async (override) => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ...finalizedReport, ...override })),
+    ),
+  );
+  await expect(getReport("fictional-case")).rejects.toMatchObject({
+    code: "malformed-response",
+  });
+});
+test("rejects oversized history pages instead of retaining unbounded protected metadata", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            items: Array(51).fill(finalizedReport),
+            nextBefore: null,
+            currentVersion: 1,
+          }),
+        ),
+    ),
+  );
+  await expect(getReportHistory("fictional-case")).rejects.toMatchObject({
+    code: "malformed-response",
+  });
 });

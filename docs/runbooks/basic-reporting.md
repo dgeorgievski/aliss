@@ -1,6 +1,6 @@
 # Basic reporting demonstration
 
-Issue #27 extends [browser upload](browser-upload.md) (#25 / merged #26) with
+Issues #27 and #31 extend [browser upload](browser-upload.md) (#25 / merged #26) with
 fictional draft and finalized reports. Use installed Google Chrome only. This is
 an engineering POC, not a diagnostic product. Human acceptance remains pending
 until the owner completes the demo; automated checks cannot accept it.
@@ -51,7 +51,8 @@ GitHub evidence. Record only opaque references and observed outcomes.
    remain. Save again and review the displayed persisted content.
 6. Finalize using the explicit confirmation. Confirm Final state, author,
    server-recorded time and reviewed revision. No editing/reopening action is
-   available. Finalization is irreversible in this slice.
+   available for the finalized snapshot. Finalization is irreversible; corrections
+   create a new amendment version.
 7. Sign out and return as `clinic-user-a`. Open the clinic cases list. Confirm
    report availability for the reference, then open the finalized report.
    Drafts never appear as available or readable to this identity.
@@ -82,8 +83,8 @@ text. No draft text is stored in localStorage, sessionStorage or IndexedDB.
 Current Assigned cases cannot be reassigned. Reports do not add reassignment.
 The [architecture decision](../adr/0004-basic-reporting.md) records the exact
 role matrix, revision/atomic-audit policy and exceptional administrative assignment
-behavior. Corrections/amendments are excluded; a future workflow must preserve
-the finalized original as a version.
+behavior. [ADR 0005](../adr/0005-report-amendments.md) adds amendment drafts and immutable
+finalized history while preserving this access matrix.
 
 Stop the selected project without deleting data:
 
@@ -119,3 +120,79 @@ boundary; it does not upload/seed images or verify OHIF. It uses the real API fo
 save/reopen/finalization/clinic access and injects only a recoverable save failure
 in the browser. Print CSS and print invocation are automated; the actual Chrome
 print dialog/PDF and full upload-to-report journey remain human demo steps.
+
+## Amendment and history demonstration (#31)
+
+Use a dedicated issue #31 QAS project for verification and fictional text only.
+Apply migrations through Compose; 006 follows basic reporting before API startup.
+Keep old reporting writers stopped. Legacy Finals become version 1 with unchanged
+content, author, time and revision; legacy Drafts remain drafts. The legacy table
+and audit rows are retained. Completion is transactional and reruns never recreate
+a finalized draft. Returning to old application code after amendments requires
+reconciliation rather than a simple restart.
+
+1. As the assigned Radiologist, reopen a finalized report. Confirm version 1 is
+   current and record its displayed attribution/time and content privately.
+2. Begin an amendment with a clearly fictional nonblank reason. Confirm the reason
+   and copied content appear in a separate editable draft. Save changed fictional
+   text, navigate away and reopen the draft; verify saved content and fixed reason.
+3. As the originating Clinic User, confirm the prior final remains current and
+   available. The amendment draft and its reason must be inaccessible.
+4. Return as the assigned Radiologist and explicitly finalize the saved amendment.
+   Confirm version 2, predecessor 1, reason, author, server time and content hash.
+5. Select version 1 from history. Verify its content and attribution/time remain
+   unchanged and it is labeled historical. Select version 2 and verify current.
+6. For each selected final, open Chrome print. Confirm the selected content,
+   version, current/historical label, attribution, reason where present and demo
+   label. Draft editor, reason input and editing controls must be absent.
+7. Sign out; confirm protected history/reason/text clears. Record only sanitized
+   outcomes, exact source commit, runtime project and actual Chrome version.
+   Human acceptance and moving beyond Demo remain human-owned.
+
+Draft revisions increase across amendments and differ from final version numbers.
+Do not retry a conflict with a guessed newer revision. A delayed successful retry
+of an older finalization returns that historical version and leaves a newer draft
+intact. Reason changes, draft cancellation and concurrent legacy writers are outside
+this slice. Hashes cover exact Findings/Impression only; immutable storage protects
+other metadata. A content hash is not an electronic signature.
+
+### Focused isolated amendment checks
+
+When the preserved demo occupies port 8080, keep all reviewed API/Keycloak/nginx
+origins unchanged and publish the dedicated project's portal only on 18080. The
+optional proxy binds only `127.0.0.1:18082`; it accepts HTTP and Playwright HTTP
+CONNECT only for `localhost:8080` and `127.0.0.1:8080`, forwarding both exclusively
+to `127.0.0.1:18080`. It does not forward to the shared demo or arbitrary targets.
+Use a current installed Google Chrome. Existing private local `.env` values are
+needed; never copy them into evidence or source control.
+
+```sh
+export COMPOSE_PROJECT_NAME=aliss31-rehearsal-20261001
+# Use installed standalone docker-compose if docker compose is unavailable.
+docker-compose --env-file deploy/local/.env -f deploy/local/compose.yml \
+  -f tests/security/reporting-isolated.compose.yml -p "$COMPOSE_PROJECT_NAME" up -d --build
+python3 tests/security/seed-reporting-runtime.py
+# Keep running in a separate terminal; stop with Ctrl-C when review is finished.
+node tests/security/reporting-proxy.mjs
+```
+
+In another terminal from the same checkout:
+
+```sh
+COMPOSE_PROJECT_NAME=aliss31-rehearsal-20261001 node tests/security/reporting-migration.mjs
+COMPOSE_PROJECT_NAME=aliss31-rehearsal-20261001 REPORT_PROXY=http://127.0.0.1:18082 \
+  node tests/security/reporting-api.mjs
+```
+
+The migration script creates and drops only its own disposable database within
+the explicitly named dedicated project. The API script retains synthetic cases
+and final history there. No existing demo reset or volume deletion is required.
+After review, stop only this dedicated project without `--volumes`:
+
+```sh
+docker-compose --env-file deploy/local/.env -f deploy/local/compose.yml \
+  -f tests/security/reporting-isolated.compose.yml -p aliss31-rehearsal-20261001 down
+```
+
+These are Developer boundary checks. Independent QAS, selected-version Chrome
+print verification and human demo acceptance remain separate evidence.
