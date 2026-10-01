@@ -1,3 +1,4 @@
+import { assignmentLabel } from "../../app/presentation";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getCase, type CaseItem } from "../../api/client";
@@ -24,6 +25,9 @@ export function CaseDetailPage() {
   }, [caseId]);
   return (
     <section>
+      <nav aria-label="Case navigation">
+        <Link to="/assigned">Back to assigned cases</Link>
+      </nav>
       <h1>Case detail</h1>
       {status && <p role="status">{status}</p>}
       {item && (
@@ -31,11 +35,13 @@ export function CaseDetailPage() {
           <dl>
             <dt>Case reference</dt>
             <dd>{item.caseId}</dd>
-            <dt>State</dt>
-            <dd>{item.state}</dd>
-            <dt>Version</dt>
-            <dd>{item.version}</dd>
+            <dt>Assignment</dt>
+            <dd>{assignmentLabel(item.state)}</dd>
           </dl>
+          <p>
+            View the images, then open the report to draft, review, or read the
+            finalized result.
+          </p>
           <p>
             <Link to={`/cases/${encodeURIComponent(item.caseId)}/report`}>
               Open report

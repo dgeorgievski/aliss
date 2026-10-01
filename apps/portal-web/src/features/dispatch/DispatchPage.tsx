@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   assignCase,
@@ -14,68 +14,134 @@ export function DispatchPage() {
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [stale, setStale] = useState(false);
   const [targets, setTargets] = useState<AssignmentTarget[]>([]);
   const [selection, setSelection] = useState<Record<string, string>>({});
   const [status, setStatus] = useState("Loading awaiting cases…");
-  const load = async (cursor?: string | null) => {
+  const controller = useRef<AbortController | null>(null);
+  const locked = useRef(false);
+  const load = async (signal: AbortSignal, cursor?: string | null) => {
     setLoading(true);
-    const controller = new AbortController();
     try {
       const [casePage, targetPage] = await Promise.all([
-        getAwaitingCases(controller.signal, cursor),
-        getTargets(controller.signal),
+        getAwaitingCases(signal, cursor),
+        getTargets(signal),
       ]);
+      if (signal.aborted) return false;
       setCases((previous) =>
         cursor ? [...previous, ...casePage.items] : casePage.items,
       );
       setNextCursor(casePage.nextCursor);
       setTargets(targetPage.items);
-      setStatus(casePage.items.length ? "" : "No cases await assignment.");
+      setStale(false);
+      setStatus(
+        casePage.items.length
+          ? ""
+          : "No cases await assignment. Cases appear here after the clinic uploads a study and creates a case.",
+      );
+      return true;
     } catch {
-      setStatus("The dispatch worklist is unavailable.");
+      if (!signal.aborted) {
+        setStale(true);
+        setStatus(
+          "The worklist could not be refreshed. Refresh the worklist before assigning a case.",
+        );
+      }
+      return false;
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-    return () => controller.abort();
   };
   useEffect(() => {
-    void load();
+    const request = new AbortController();
+    controller.current = request;
+    void load(request.signal);
+    return () => request.abort();
   }, []);
+  const refresh = async (cursor?: string | null) => {
+    const signal = controller.current?.signal;
+    if (!signal || signal.aborted || locked.current || loading) return;
+    locked.current = true;
+    try {
+      await load(signal, cursor);
+    } finally {
+      locked.current = false;
+    }
+  };
   const assign = async (item: CaseItem) => {
     const subject = selection[item.caseId];
-    if (!subject || !session?.authenticated) return;
+    const signal = controller.current?.signal;
+    if (
+      !subject ||
+      !session?.authenticated ||
+      !signal ||
+      signal.aborted ||
+      locked.current ||
+      loading ||
+      stale
+    )
+      return;
+    locked.current = true;
+    setPending(true);
     setStatus("Assigning case…");
     try {
-      await assignCase(item, subject, session.antiforgeryToken);
+      await assignCase(item, subject, session.antiforgeryToken, signal);
+      if (signal.aborted) return;
       setSelection((current) => ({ ...current, [item.caseId]: "" }));
-      await load();
-      setStatus("Case assigned.");
+      const refreshed = await load(signal);
+      if (!signal.aborted)
+        setStatus(
+          refreshed
+            ? "Case assigned. The Radiologist can now open its images and report from Assigned cases."
+            : "Case assigned, but the worklist could not be refreshed. Refresh the worklist before assigning another case.",
+        );
     } catch (reason) {
-      setSelection((current) => ({ ...current, [item.caseId]: "" }));
-      await load();
+      if (signal.aborted) return;
+      const refreshed = await load(signal);
+      if (signal.aborted) return;
+      const reconciliation = refreshed
+        ? "The worklist now shows the latest saved state."
+        : "Refresh the worklist to check the saved state before trying again.";
       setStatus(
-        reason instanceof ApiError &&
-          (reason.status === 409 || reason.status === 412)
-          ? "The case changed. The worklist was refreshed."
-          : "The case could not be assigned.",
+        reason instanceof ApiError && [409, 412].includes(reason.status)
+          ? `The case changed; this assignment was not applied. ${reconciliation}`
+          : reason instanceof ApiError &&
+              reason.status >= 400 &&
+              reason.status < 500
+            ? `The assignment was rejected. Recheck the selected radiologist and your session. ${reconciliation}`
+            : `Assignment could not be confirmed and may already have succeeded. ${reconciliation} Only cases still awaiting assignment can be assigned.`,
       );
+    } finally {
+      locked.current = false;
+      if (!signal.aborted) setPending(false);
     }
   };
   return (
     <section>
       <h1>Dispatch awaiting cases</h1>
+      <p>
+        Select an eligible radiologist, then assign the case. Assigned cases
+        leave this list.
+      </p>
       {status && <p role="status">{status}</p>}
+      <button
+        type="button"
+        disabled={loading || pending}
+        onClick={() => void refresh()}
+      >
+        Refresh worklist
+      </button>
       <ul className="case-list">
         {cases.map((item) => (
           <li key={item.caseId}>
-            <span>
-              Case {item.caseId} · version {item.version}
-            </span>
+            <span>Case {item.caseId} · Awaiting assignment</span>
             <label htmlFor={`target-${item.caseId}`}>
               Eligible radiologist
             </label>
             <select
               id={`target-${item.caseId}`}
+              disabled={loading || pending || stale}
               value={selection[item.caseId] ?? ""}
               onChange={(event) =>
                 setSelection((current) => ({
@@ -93,7 +159,7 @@ export function DispatchPage() {
             </select>
             <button
               type="button"
-              disabled={!selection[item.caseId]}
+              disabled={!selection[item.caseId] || loading || pending || stale}
               onClick={() => void assign(item)}
             >
               Assign
@@ -104,8 +170,8 @@ export function DispatchPage() {
       {nextCursor && (
         <button
           type="button"
-          disabled={loading}
-          onClick={() => void load(nextCursor)}
+          disabled={loading || pending}
+          onClick={() => void refresh(nextCursor)}
         >
           Load more cases
         </button>

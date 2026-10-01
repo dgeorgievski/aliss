@@ -27,6 +27,8 @@ services:
     command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/002_portal_discovery.sql"]
     volumes:
       - ./postgres/002_portal_discovery.sql:/migrations/002_portal_discovery.sql:ro
+    # psql needs no local database; override the image VOLUME to avoid anonymous storage.
+    tmpfs: ["/var/lib/postgresql/data"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -133,6 +135,8 @@ services:
     command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/003_synthetic_imaging.sql"]
     volumes:
       - ./postgres/003_synthetic_imaging.sql:/migrations/003_synthetic_imaging.sql:ro
+    # psql needs no local database; override the image VOLUME to avoid anonymous storage.
+    tmpfs: ["/var/lib/postgresql/data"]
     depends_on:
       migrate: { condition: service_completed_successfully }
     networks: [aliss]
@@ -148,6 +152,8 @@ services:
     command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/004_browser_upload.sql"]
     volumes:
       - ./postgres/004_browser_upload.sql:/migrations/004_browser_upload.sql:ro
+    # psql needs no local database; override the image VOLUME to avoid anonymous storage.
+    tmpfs: ["/var/lib/postgresql/data"]
     depends_on:
       migrate-imaging: { condition: service_completed_successfully }
     networks: [aliss]
@@ -163,6 +169,8 @@ services:
     command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/005_basic_reporting.sql"]
     volumes:
       - ./postgres/005_basic_reporting.sql:/migrations/005_basic_reporting.sql:ro
+    # psql needs no local database; override the image VOLUME to avoid anonymous storage.
+    tmpfs: ["/var/lib/postgresql/data"]
     depends_on:
       migrate-upload: { condition: service_completed_successfully }
     networks: [aliss]
