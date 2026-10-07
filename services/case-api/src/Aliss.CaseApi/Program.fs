@@ -400,6 +400,8 @@ module Program =
   [<EntryPoint>]
   let main args =
     let builder = WebApplication.CreateBuilder args
+    // Recovery waits for the existing 120-second upload deadline before capture.
+    builder.Services.Configure<HostOptions>(fun (options: HostOptions) -> options.ShutdownTimeout <- TimeSpan.FromSeconds 150.) |> ignore
     builder.WebHost.ConfigureKestrel(fun options -> options.Limits.MaxRequestBodySize <- Nullable(64L * 1024L * 1024L + 65536L)) |> ignore
     let validated =
       match BrowserSecurity.validateSettings (builder.Environment.IsDevelopment()) (settings builder.Configuration) with
