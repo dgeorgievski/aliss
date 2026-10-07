@@ -9,6 +9,10 @@ container-only startup, seeding, viewing, verification and shutdown. The
 [browser portal runbook](../../docs/runbooks/browser-portal.md) retains the
 predecessor workflow and developer checks.
 
+Use the [Colima maintenance runbook](../../docs/runbooks/colima-maintenance.md)
+for resource inspection, address-pool capacity, stale-network recovery and
+storage cleanup with explicit data-retention boundaries.
+
 The sole published listener is `127.0.0.1:8080`; exact portal authority
 `127.0.0.1:8080` and Keycloak authority `localhost:8080` share that edge.
 Orthanc has no host ports or direct edge route. Its internal imaging network
