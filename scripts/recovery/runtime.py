@@ -174,17 +174,39 @@ class Runtime:
             volume,readonly=mount
             require(volume==self.project+'_aliss-synthetic-archive','helper-volume')
             command += ['--mount','type=volume,src='+volume+',dst=/archive'+(',readonly' if readonly else '')]
+        if image==self.registration['containers']['postgres']['image']:
+            command += ['--tmpfs','/var/lib/postgresql/data:rw,noexec,nosuid,size=1m']
+        record={'name':name,'project':self.project,'image':self.objects('image','inspect',image)[0]['Id'],
+                'network':network,'mount':mount,'finished':False}
+        write(self.control/(name+'.helper.json'),record)
         try:
             return self.docker(*command,'--entrypoint',args[0],image,*args[1:],**kwargs)
         finally:
-            # Exact helper identity, never a stored PID or a project-wide cleanup.
+            self.cleanup_helpers()
+
+    def cleanup_helpers(self):
+        require(all(self.registration[k]==v for k,v in self.identity().items()),'helper-recovery-identity')
+        for path in sorted(self.control.glob(self.project+'-helper-*.helper.json')):
+            record=read(path)
+            if record['finished']:continue
+            name=record['name']
+            require(re.fullmatch(re.escape(self.project)+r'-helper-[0-9a-f]{32}',name)
+                    and record['project']==self.project,'helper-record')
             ids=self.docker('ps','-aq','--filter','name=^/'+name+'$').decode().split()
             if ids:
-                require(len(ids)==1 and self.daemon()==self.registration['daemon'], 'helper-recovery-identity')
+                require(len(ids)==1,'helper-recovery-identity')
                 obj=self.objects('inspect',ids[0])[0]
+                cidfile=safe_path(self.control/(name+'.cid'))
                 require(obj['Config']['Labels'].get('org.aliss.recovery.helper')==name
-                        and cidfile.read_text().strip()==obj['Id'],'helper-recovery-owner')
+                        and cidfile.read_text().strip()==obj['Id'] and obj['Image']==record['image'], 'helper-recovery-owner')
+                require(not obj['HostConfig']['Privileged'] and obj['HostConfig']['ReadonlyRootfs']
+                        and obj['HostConfig']['NetworkMode']==record['network'],'helper-recovery-config')
+                expected_mounts=[] if not record['mount'] else [self.project+'_aliss-synthetic-archive']
+                require(sorted(m['Name'] for m in obj['Mounts'] if m['Type']=='volume')==expected_mounts
+                        and all(m['Type'] in ('volume','tmpfs') for m in obj['Mounts']), 'helper-recovery-mounts')
                 self.docker('stop','--time','3',obj['Id'],timeout=15)
+            record['finished']=True
+            write(path,record)
 
     @staticmethod
     def fingerprint(obj):

@@ -146,7 +146,7 @@ class LifecycleTests(unittest.TestCase):
             if action=='stop' and service=='api':raise KeyboardInterrupt()
             original(action,service)
         runtime.mutate=interrupt
-        with patch.object(command,'identity',return_value={}):
+        with patch.object(command,'identity',return_value={}),patch.object(command,'compatibility',return_value={}):
             with self.assertRaises(KeyboardInterrupt):command.backup(runtime)
         self.assertTrue(all(o['State']['Running'] for o in runtime.objects.values()))
         self.assertFalse(list(self.root.glob('*/COMPLETE')))

@@ -42,7 +42,7 @@ def frozen(runtime):
         child.stdout.close()
 
 def compatibility(runtime):
-    versions=json.loads(runtime.sql("select json_build_object('server',current_setting('server_version'),'encoding',current_setting('server_encoding'),'collation',current_setting('lc_collate'),'ctype',current_setting('lc_ctype'));"))
+    versions=json.loads(runtime.sql("select json_build_object('server',current_setting('server_version'),'encoding',current_setting('server_encoding'),'collation',datcollate,'ctype',datctype) from pg_database where datname=current_database();"))
     images=runtime.objects('image','inspect',*[r['image'] for r in runtime.registration['containers'].values()],HELPER)
     provenance={o['Id']:{'digests':o.get('RepoDigests',[]),'os':o['Os'],'architecture':o['Architecture']} for o in images}
     return {'database':versions,'image_provenance':provenance,'commit':run(['git','-C',str(ROOT),'rev-parse','HEAD']).decode().strip(),
@@ -70,6 +70,7 @@ def cold_archive(runtime, path, load=False):
         archive_inventory(path)
 
 def recover(runtime, journal):
+    if hasattr(runtime,'cleanup_helpers'):runtime.cleanup_helpers()
     record=read(journal)
     require(record['project']==runtime.project,'journal-project')
     current=runtime.verify()
@@ -87,6 +88,7 @@ def backup(runtime):
     require(all(o['State']['Running'] for o in current.values()),'source-not-running')
     runtime.capacity()
     ids=identity(runtime)
+    compatible=compatibility(runtime)
     operation=uuid.uuid4().hex
     directory=runtime.control/(operation+'.partial');directory.mkdir(mode=0o700)
     journal=runtime.control/(operation+'.journal.json')
@@ -109,7 +111,7 @@ def backup(runtime):
             held()
             write(directory/'identity.json',ids)
             write(directory/'integrity.json',evidence)
-            manifest={'format':1,'operation':operation,'created':datetime.now(timezone.utc).isoformat(),'compatibility':compatibility(runtime),
+            manifest={'format':1,'operation':operation,'created':datetime.now(timezone.utc).isoformat(),'compatibility':compatible,
                       'components':{n:digest(directory/n) for n in COMPONENTS}}
             write(directory/'manifest.json',manifest)
     except BaseException:
