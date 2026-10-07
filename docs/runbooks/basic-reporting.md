@@ -68,6 +68,11 @@ GitHub evidence. Record only opaque references and observed outcomes.
 
 ## Operational rules and recovery
 
+If startup fails with missing Docker networks or exhausted address pools, use
+the [Colima maintenance runbook](colima-maintenance.md). A discovery timeout in
+`seed-passwords.sh` can be a consequence of the stack failing to start; inspect
+container state before retrying password seeding.
+
 Each field is limited to 10,000 UTF-16 code units. Drafts may be blank; both
 fields must contain non-whitespace text before finalization. Report revisions
 are separate from case versions. Finalization freezes the saved reviewed revision
