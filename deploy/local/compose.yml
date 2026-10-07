@@ -78,7 +78,7 @@ services:
       Imaging__Password: ${ALISS_ORTHANC_PASSWORD:?set ALISS_ORTHANC_PASSWORD in deploy/local/.env}
     depends_on:
       migrate: { condition: service_completed_successfully }
-      migrate-reporting: { condition: service_completed_successfully }
+      migrate-report-amendments: { condition: service_completed_successfully }
       orthanc: { condition: service_started }
       keycloak: { condition: service_healthy }
     healthcheck:
@@ -173,6 +173,23 @@ services:
     tmpfs: ["/var/lib/postgresql/data"]
     depends_on:
       migrate-upload: { condition: service_completed_successfully }
+    networks: [aliss]
+    restart: "no"
+
+  migrate-report-amendments:
+    image: postgres:16.8-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aliss
+      PGUSER: aliss_app
+      PGPASSWORD: ${ALISS_DB_PASSWORD:?set ALISS_DB_PASSWORD in deploy/local/.env}
+    command: ["psql", "--no-password", "--set", "ON_ERROR_STOP=1", "--file", "/migrations/006_report_amendments.sql"]
+    volumes:
+      - ./postgres/006_report_amendments.sql:/migrations/006_report_amendments.sql:ro
+    # psql needs no local database; override the image VOLUME to avoid anonymous storage.
+    tmpfs: ["/var/lib/postgresql/data"]
+    depends_on:
+      migrate-reporting: { condition: service_completed_successfully }
     networks: [aliss]
     restart: "no"
 

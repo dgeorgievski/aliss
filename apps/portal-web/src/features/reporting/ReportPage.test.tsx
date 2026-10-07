@@ -18,6 +18,12 @@ const draft = {
   impression: "Saved fictional impression",
   authorSubjectId: "demo-author",
   finalizedAt: null,
+  versionNumber: null,
+  currentVersion: null,
+  predecessorVersion: null,
+  amendmentReason: null,
+  contentSha256: null,
+  hashFormat: null,
 };
 const session = {
   authenticated: true,
@@ -317,3 +323,193 @@ test.each([409, 503])(
     );
   },
 );
+
+const finalReport = {
+  ...draft,
+  state: "Final",
+  versionNumber: 1,
+  currentVersion: 1,
+  finalizedAt: "2026-10-01T12:00:00Z",
+  contentSha256: "a".repeat(64),
+  hashFormat: "aliss-report-content-v1",
+};
+const amendment = {
+  ...draft,
+  revision: 2,
+  currentVersion: 1,
+  predecessorVersion: 1,
+  amendmentReason: "<script>fictional reason</script>",
+};
+
+test("starting an amendment keeps the final visible until explicit draft editing; reason is fixed and escaped", async () => {
+  const fetchMock = vi.fn<
+    (path: string, init?: RequestInit) => Promise<Response>
+  >(
+    async (path: string) =>
+      new Response(
+        JSON.stringify(
+          path === "/auth/session"
+            ? session
+            : path.endsWith("/amendments") || path.endsWith("/draft")
+              ? amendment
+              : finalReport,
+        ),
+      ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  mount();
+  await screen.findByText(/Current final · Version 1/);
+  fireEvent.change(screen.getByLabelText("Amendment reason"), {
+    target: { value: amendment.amendmentReason },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Start amendment" }));
+  await screen.findByText(/Amendment started/);
+  expect(screen.getByText(/Current final · Version 1/)).toBeVisible();
+  expect(screen.queryByLabelText("Findings")).not.toBeInTheDocument();
+  const begin = fetchMock.mock.calls.find(([path]) =>
+    path.endsWith("/amendments"),
+  );
+  expect(begin?.[1]?.body).toBe(
+    JSON.stringify({ reason: amendment.amendmentReason }),
+  );
+  expect(begin?.[1]?.headers).toMatchObject({
+    "If-Match": '"1"',
+    "X-CSRF-TOKEN": "token",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Edit amendment draft" }));
+  expect(await screen.findByLabelText("Findings")).toHaveValue(draft.findings);
+  expect(screen.getByText(/Fixed reason:/)).toHaveTextContent(
+    amendment.amendmentReason,
+  );
+  expect(document.querySelector("script")).toBeNull();
+  expect(screen.queryByLabelText("Amendment reason")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Print / Save as PDF" }),
+  ).not.toBeInTheDocument();
+});
+
+test("history loads bounded pages and prints only the explicitly selected historical final", async () => {
+  const current = {
+    ...finalReport,
+    versionNumber: 2,
+    currentVersion: 2,
+    revision: 3,
+    predecessorVersion: 1,
+    amendmentReason: "Fictional correction",
+    findings: "Current fictional text",
+  };
+  const historical = {
+    ...finalReport,
+    currentVersion: 2,
+    findings: "Original fictional text",
+  };
+  const fetchMock = vi.fn(
+    async (path: string) =>
+      new Response(
+        JSON.stringify(
+          path === "/auth/session"
+            ? { ...session, role: "clinic-user", landingRoute: "/clinic-cases" }
+            : path.endsWith("/versions/1")
+              ? historical
+              : path.endsWith("/versions?before=2")
+                ? { items: [historical], nextBefore: null, currentVersion: 2 }
+                : path.endsWith("/versions")
+                  ? { items: [current], nextBefore: 2, currentVersion: 2 }
+                  : current,
+        ),
+      ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  mount();
+  await screen.findByText("Current fictional text");
+  expect(screen.queryByLabelText("Amendment reason")).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "View finalized history" }),
+  );
+  await screen.findByRole("button", { name: "Version 2 (current)" });
+  fireEvent.click(screen.getByRole("button", { name: "Older versions" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Version 1 (historical)" }),
+  );
+  await screen.findByText(/Historical final · Version 1 · Current version 2/);
+  expect(screen.getByText("Original fictional text")).toBeVisible();
+  expect(screen.queryByText("Current fictional text")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Print / Save as PDF" }));
+  expect(print).toHaveBeenCalledOnce();
+});
+
+test("an exact-revision finalization retry is labeled historical when a later final exists", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async (path: string) =>
+        new Response(
+          JSON.stringify(
+            path === "/auth/session"
+              ? session
+              : path.endsWith("/finalize")
+                ? { ...finalReport, currentVersion: 2 }
+                : draft,
+          ),
+        ),
+    ),
+  );
+  mount();
+  await screen.findByLabelText("Findings");
+  fireEvent.click(screen.getByRole("button", { name: "Finalize report" }));
+  await screen.findByText(/Historical final · Version 1 · Current version 2/);
+  expect(screen.queryByText(/Current final ·/)).not.toBeInTheDocument();
+});
+
+test("session invalidation purges pending reason and ignores a delayed history response", async () => {
+  let expired = false;
+  let complete!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path.endsWith("/versions"))
+        return new Promise<Response>((resolve) => {
+          complete = resolve;
+        });
+      return new Response(
+        JSON.stringify(
+          path === "/auth/session"
+            ? expired
+              ? { authenticated: false, antiforgeryToken: "" }
+              : session
+            : finalReport,
+        ),
+      );
+    }),
+  );
+  mount();
+  fireEvent.change(await screen.findByLabelText("Amendment reason"), {
+    target: { value: "Protected pending reason" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "View finalized history" }),
+  );
+  expired = true;
+  act(() => window.dispatchEvent(new Event("aliss-session-invalidated")));
+  await screen.findByRole("button", { name: "Sign in with Keycloak" });
+  await act(async () =>
+    complete(
+      new Response(
+        JSON.stringify({
+          items: [finalReport],
+          nextBefore: null,
+          currentVersion: 1,
+        }),
+      ),
+    ),
+  );
+  expect(
+    screen.queryByDisplayValue("Protected pending reason"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Version 1 (current)" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(draft.findings)).not.toBeInTheDocument();
+});

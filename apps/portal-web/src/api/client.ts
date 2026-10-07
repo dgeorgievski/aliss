@@ -342,8 +342,47 @@ export type Report = {
   impression: string;
   authorSubjectId: string | null;
   finalizedAt: string | null;
+  versionNumber: number | null;
+  currentVersion: number | null;
+  predecessorVersion: number | null;
+  amendmentReason: string | null;
+  contentSha256: string | null;
+  hashFormat: string | null;
 };
 export type ClinicCase = CaseItem & { reportAvailable: boolean };
+const nullableVersion = (value: unknown) =>
+  value === null || (Number.isSafeInteger(value) && Number(value) > 0);
+const isVersionMetadata = (value: unknown): value is ReportVersion =>
+  isObject(value) &&
+  Number.isSafeInteger(value.versionNumber) &&
+  Number(value.versionNumber) > 0 &&
+  Number.isSafeInteger(value.revision) &&
+  Number(value.revision) > 0 &&
+  typeof value.authorSubjectId === "string" &&
+  typeof value.finalizedAt === "string" &&
+  nullableVersion(value.predecessorVersion) &&
+  (value.amendmentReason === null ||
+    (typeof value.amendmentReason === "string" &&
+      value.amendmentReason.length <= 10000)) &&
+  typeof value.contentSha256 === "string" &&
+  /^[a-f0-9]{64}$/.test(value.contentSha256) &&
+  value.hashFormat === "aliss-report-content-v1";
+export type ReportVersion = Pick<
+  Report,
+  | "versionNumber"
+  | "revision"
+  | "authorSubjectId"
+  | "finalizedAt"
+  | "predecessorVersion"
+  | "amendmentReason"
+  | "contentSha256"
+  | "hashFormat"
+>;
+export type ReportHistory = {
+  items: ReportVersion[];
+  nextBefore: number | null;
+  currentVersion: number | null;
+};
 const isReport = (value: unknown): value is Report =>
   isObject(value) &&
   typeof value.caseId === "string" &&
@@ -356,7 +395,66 @@ const isReport = (value: unknown): value is Report =>
   value.impression.length <= 10000 &&
   (value.authorSubjectId === null ||
     typeof value.authorSubjectId === "string") &&
-  (value.finalizedAt === null || typeof value.finalizedAt === "string");
+  (value.finalizedAt === null || typeof value.finalizedAt === "string") &&
+  nullableVersion(value.versionNumber) &&
+  nullableVersion(value.currentVersion) &&
+  nullableVersion(value.predecessorVersion) &&
+  (value.amendmentReason === null ||
+    (typeof value.amendmentReason === "string" &&
+      value.amendmentReason.length <= 10000)) &&
+  (value.state === "Final"
+    ? isVersionMetadata(value)
+    : value.versionNumber === null &&
+      value.contentSha256 === null &&
+      value.hashFormat === null);
+export const getReportDraft = (id: string, signal?: AbortSignal) =>
+  request(
+    `/bff/cases/${encodeURIComponent(id)}/report/draft`,
+    isReport,
+    signal,
+  );
+export const getReportVersion = (
+  id: string,
+  version: number,
+  signal?: AbortSignal,
+) =>
+  request(
+    `/bff/cases/${encodeURIComponent(id)}/report/versions/${version}`,
+    isReport,
+    signal,
+  );
+export const getReportHistory = (
+  id: string,
+  before?: number,
+  signal?: AbortSignal,
+) =>
+  request(
+    `/bff/cases/${encodeURIComponent(id)}/report/versions${before ? `?before=${before}` : ""}`,
+    (value): value is ReportHistory =>
+      isObject(value) &&
+      Array.isArray(value.items) &&
+      value.items.length <= 50 &&
+      value.items.every(isVersionMetadata) &&
+      nullableVersion(value.nextBefore) &&
+      nullableVersion(value.currentVersion),
+    signal,
+  );
+export const beginReportAmendment = (
+  id: string,
+  revision: number,
+  reason: string,
+  token: string,
+  signal?: AbortSignal,
+) =>
+  mutate(
+    `/bff/cases/${encodeURIComponent(id)}/report/amendments`,
+    "POST",
+    { reason },
+    token,
+    isReport,
+    { "If-Match": `"${revision}"` },
+    signal,
+  );
 export const getReport = (id: string, signal?: AbortSignal) =>
   request(`/bff/cases/${encodeURIComponent(id)}/report`, isReport, signal);
 export const saveReport = (

@@ -185,3 +185,7 @@ during the temporary demo policy.
   explicitly authorized that action.
 
 See `docs/DEVELOPMENT-WORKFLOW.md` for risk tiers, agent routing, and handoffs.
+
+## Telegram Notifications
+
+Run the milestone notification as a separate command with `sandbox_permissions="require_escalated"`. Use the exact Python/helper/milestone command covered by the permission rule, and pass the JSON through stdin

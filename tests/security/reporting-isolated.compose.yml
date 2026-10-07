@@ -1,0 +1,5 @@
+# Dedicated issue31 verification only. Preserve pinned public origins; the bounded
+# reporting-proxy.mjs maps them to this alternate physical localhost port.
+services:
+  portal:
+    ports: !override ["127.0.0.1:18080:8080"]

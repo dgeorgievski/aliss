@@ -48,3 +48,18 @@ module ReportTests =
     Assert.Equal((within,""),Reports.fields allowed.RootElement)
     use oversized = JsonDocument.Parse(JsonSerializer.Serialize {| findings=within+"a";impression="" |})
     rejected 400 "report-field-too-long" (fun () -> Reports.fields oversized.RootElement |> ignore)
+
+  [<Theory>]
+  [<InlineData("", "", "27e4fbf9e93f1134c64f994da62845e24573c71bffa58b1eb5b172d84da58970")>]
+  [<InlineData("a", "bc", "f4294eb92a2cd390d949168b3f571bea128e9b5176aed98c20a22bad06da56b3")>]
+  [<InlineData("ab", "c", "260889b228c64fd3eae6950c6c1a97aad271ab0a0cba3bba1a8e1aabb1b63a65")>]
+  [<InlineData(" α\r\n😀 ", "é|:\n", "0e612571df9379d223b7376f2ff025d33a34b282f797f71a8907ec2a71832d2d")>]
+  let ``canonical hash agrees with fixed independent UTF8 vectors`` findings impression expected =
+    Assert.Equal(expected, Reports.contentHash findings impression)
+  [<Fact>]
+  let ``canonical hash rejects malformed UTF16 without replacement`` () =
+    Assert.Throws<System.Text.EncoderFallbackException>(Action(fun () -> Reports.contentHash (String([|char 0xd800|])) "" |> ignore)) |> ignore
+  [<Fact>]
+  let ``fields reject escaped unpaired surrogate`` () =
+    use document = JsonDocument.Parse("{\"findings\":\"\\uD800\",\"impression\":\"ok\"}")
+    rejected 400 "invalid-request" (fun () -> Reports.fields document.RootElement |> ignore)

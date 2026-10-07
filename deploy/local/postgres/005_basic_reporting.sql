@@ -16,7 +16,19 @@ create table if not exists report_audit_events (
  report_revision bigint not null check(report_revision>0),
  correlation_id text not null, occurred_at timestamptz not null default now()
 );
-create unique index if not exists report_single_finalization on report_audit_events(case_id) where action='report.finalized';
+-- After amendment cutover, multiple finalized versions per case are legitimate.
+do $$
+declare amendments_complete boolean := false;
+begin
+ if to_regclass('reporting_migrations') is not null then
+  execute 'select exists(select 1 from reporting_migrations where migration=$1)'
+   into amendments_complete using '006_report_amendments';
+ end if;
+ if not amendments_complete then
+  create unique index if not exists report_single_finalization
+   on report_audit_events(case_id) where action='report.finalized';
+ end if;
+end $$;
 create or replace function preserve_final_report() returns trigger language plpgsql as $$
 begin
  if old.state='Final' then raise exception 'Final report is immutable'; end if;
