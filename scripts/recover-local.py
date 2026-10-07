@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import re
 import subprocess
 import sys
 import time
@@ -176,7 +177,7 @@ def main():
             manifest=read(bundle/'manifest.json')
             # Exact locally registered lineage, not self-declared provenance.
             source_paths=list(control.glob('aliss33-source-*.json'))
-            source_paths=[p for p in source_paths if not p.name.endswith('.compose.json')]
+            source_paths=[p for p in source_paths if re.fullmatch(r'aliss33-source-[a-z0-9]{8}\.json',p.name)]
             require(len(source_paths)==1,'source-registration')
             source=Runtime(control,source_paths[0].stem,args.env_file)
             expected=compatibility(source)
