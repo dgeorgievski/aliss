@@ -183,8 +183,20 @@ class IdentityContractTests(unittest.TestCase):
         users=copy.deepcopy(recipe['users']);clients=copy.deepcopy(recipe['clients'])
         for c in clients:
             c['id']=c['clientId']
-            for k,v in {'standardFlowEnabled':True,'implicitFlowEnabled':False,'serviceAccountsEnabled':False,'fullScopeAllowed':True}.items():c.setdefault(k,v)
-            if 'attributes' in c:c['attributes']['realm_client']='false'
+            # Explicit fixture of the pinned server's imported representation;
+            # kept independent of the production validator's defaults.
+            for k,v in {
+                'standardFlowEnabled':True,'implicitFlowEnabled':False,
+                'serviceAccountsEnabled':False,'fullScopeAllowed':True,
+                'consentRequired':False,'bearerOnly':False,
+                'authenticationFlowBindingOverrides':{},'frontchannelLogout':False,
+                'clientAuthenticatorType':'client-secret','surrogateAuthRequired':False,
+                'notBefore':0,'webOrigins':['http://localhost'],
+                'defaultClientScopes':['web-origins','acr','profile','roles','basic','email'],
+                'optionalClientScopes':['address','phone','offline_access','organization','microprofile-jwt'],
+                'attributes':{'post.logout.redirect.uris':'+'},
+            }.items():c.setdefault(k,v)
+            c['attributes']['realm_client']='false'
             if c['clientId']=='aliss-portal-bff':
                 for m in c['protocolMappers']:
                     if m['name']=='audience':m['config']['userinfo.token.claim']='true'
@@ -231,6 +243,50 @@ class IdentityContractTests(unittest.TestCase):
                  lambda u,c:u.append(dict(u[0],id='extra-user'))]
         for number,change in enumerate(changes):
             with self.subTest(number=number):self.assertIn('error',self.probe(change))
+
+    def test_client_policy_drift_refused_by_real_probe(self):
+        changes={
+            'consentRequired':True,'bearerOnly':True,
+            'authenticationFlowBindingOverrides':{'browser':'synthetic-custom-flow'},
+            'frontchannelLogout':None,'clientAuthenticatorType':'client-jwt',
+            'surrogateAuthRequired':True,'notBefore':1,
+            'standardFlowEnabled':False,'implicitFlowEnabled':True,
+            'serviceAccountsEnabled':True,'fullScopeAllowed':False,
+            'authorizationServicesEnabled':True,'authorizationSettings':{'policyEnforcementMode':'PERMISSIVE'},
+            'defaultClientScopes':['profile'],'optionalClientScopes':[],
+            'webOrigins':['*'],'attributes':{'custom.policy':'true'},
+            'rootUrl':'https://other.invalid','baseUrl':'https://other.invalid',
+            'adminUrl':'https://other.invalid','registeredNodes':{'other.invalid':1},
+            'unknownFuturePolicy':True,
+        }
+        for client in ['aliss-portal-bff','aliss-case-api']:
+            for field,value in changes.items():
+                def change(users,clients):
+                    c=next(c for c in clients if c['clientId']==client)
+                    c[field]=not c[field] if field=='frontchannelLogout' else value
+                with self.subTest(client=client,field=field):
+                    self.assertIn('error',self.probe(change))
+
+    def test_client_contract_records_defaults_and_refuses_missing_fields(self):
+        baseline=self.probe()
+        for client in baseline['clients']:
+            self.assertIs(client['consentRequired'],False)
+            self.assertIs(client['bearerOnly'],False)
+            self.assertEqual(client['authenticationFlowBindingOverrides'],{})
+            self.assertEqual(client['clientAuthenticatorType'],'client-secret')
+        for field in ['consentRequired','bearerOnly','authenticationFlowBindingOverrides','attributes','webOrigins']:
+            for client in ['aliss-portal-bff','aliss-case-api']:
+                with self.subTest(client=client,missing=field):
+                    self.assertIn('error',self.probe(lambda u,cs:next(c for c in cs if c['clientId']==client).pop(field)))
+        def equivalent(users,clients):
+            for c in clients:
+                c['defaultClientScopes'].reverse()
+                c['optionalClientScopes'].reverse()
+                c['attributes']['client.secret.creation.time']='synthetic-timestamp'
+                c['authorizationServicesEnabled']=False
+                c['authenticationFlowBindingOverrides']={}
+        self.assertEqual(self.probe(equivalent),baseline)
+
 
 class OwnershipTests(unittest.TestCase):
     setUp=RecoveryTests.setUp

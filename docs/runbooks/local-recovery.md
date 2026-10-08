@@ -123,3 +123,26 @@ FileVault/disk encryption has not been verified. Unsaved edits, API upload tmpfs
 cookies and transient sessions are not recovered; failed uploads may need their
 original approved input batch. Cross-version or custom identity recovery requires
 a separate decision.
+
+### Seed client compatibility and review targets
+
+Both application clients must match the pinned Keycloak import, including consent,
+client authentication, bearer-only mode, authentication-flow overrides, logout,
+scopes, origins and client attributes even when those fields are absent from the
+seed JSON. The API import supplies `http://localhost` as its web origin and `+`
+as its logout redirect default. Unknown client representation fields fail closed;
+only enumerated administrative metadata and the secret-creation timestamp are
+excluded from comparison. This does not support custom client policies. Normalized
+identity evidence includes the enforced defaults, and bundles remain commit-bound.
+
+After a correction, capture a new complete bundle at the corrected clean commit;
+an earlier bundle is not evidence for that commit. For independent fresh restore,
+coordinate use of port 18091 before starting. Retain the old target and all volumes.
+If authorized, stop only its registered portal container (verify its exact ID and
+ownership first), confirm 18091 and proxy port 18093 are free, then restore into a
+new unused `aliss33-target-` project with an eight-character lowercase alphanumeric
+suffix in the same private control root. Do not edit source code, reuse a populated
+target, delete resources, or move canonical origins to obtain another port. Keep
+old-target ingress stopped while the new target owns 18091. Later port handback
+requires the reverse coordinated portal stop followed by the old target's guarded
+`start` command; retained data is never reset.

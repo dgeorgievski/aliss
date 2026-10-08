@@ -62,27 +62,46 @@ try:
     for seed in expected['clients']:
         c=next(c for c in clients if c['clientId']==seed['clientId'])
         c=get('clients/'+c['id'])
-        stage='client-flow-defaults'
-        defaults={'standardFlowEnabled':True,'implicitFlowEnabled':False,'serviceAccountsEnabled':False,'fullScopeAllowed':True}
-        assert all(c.get(k)==seed.get(k,v) for k,v in defaults.items())
-        keys=['clientId','enabled','publicClient','directAccessGrantsEnabled','protocol','redirectUris']
-        keys += [k for k in ['standardFlowEnabled','implicitFlowEnabled','serviceAccountsEnabled','webOrigins','attributes'] if k in seed]
-        stage='client-fields'
-        for k in keys:
+        # Pinned Keycloak import defaults are part of the supported contract,
+        # including fields absent from the seed JSON. Never learn policy from
+        # the source: a custom value must fail before backup/target ingress.
+        defaults={
+            'standardFlowEnabled':True,'implicitFlowEnabled':False,
+            'serviceAccountsEnabled':False,'fullScopeAllowed':True,
+            'consentRequired':False,'bearerOnly':False,
+            'authenticationFlowBindingOverrides':{},'frontchannelLogout':False,
+            'clientAuthenticatorType':'client-secret','surrogateAuthRequired':False,
+            'notBefore':0,
+            'defaultClientScopes':['acr','basic','email','profile','roles','web-origins'],
+            'optionalClientScopes':['address','microprofile-jwt','offline_access','organization','phone'],
+            'webOrigins':['http://localhost'],
+            'attributes':{'post.logout.redirect.uris':'+'},
+        }
+        contract={k:seed.get(k,v) for k,v in defaults.items()}
+        contract.update({k:seed[k] for k in
+                         ['clientId','enabled','publicClient','directAccessGrantsEnabled','protocol','redirectUris']})
+        # These optional representations are absent in the pinned seed import.
+        # Explicit default values are equivalent; enabled/custom values are not.
+        optional={'authorizationServicesEnabled':False,'authorizationSettings':{},
+                  'rootUrl':'','baseUrl':'','adminUrl':'','registeredNodes':{}}
+        contract.update({k:seed.get(k,v) for k,v in optional.items()})
+        stage='client-field-inventory'
+        metadata={'id','secret','access','name','description','alwaysDisplayInConsole','nodeReRegistrationTimeout'}
+        assert not (set(c)-set(contract)-metadata-{'protocolMappers'})
+        actual={}
+        for k,wanted in contract.items():
             stage='client-'+k
-            if isinstance(seed.get(k),list):
-                c[k]=sorted(c.get(k,[]));seed[k]=sorted(seed[k])
+            value=c.get(k,optional.get(k))
+            if isinstance(wanted,list):
+                assert isinstance(value,list)
+                value=sorted(value);wanted=sorted(wanted)
             if k=='attributes':
-                for field,value in seed[k].items():
-                    stage='client-attribute-'+field
-                    assert c.get(k,{}).get(field)==value
-                # The imported confidential client gets a creation timestamp.
-                actual={field:value for field,value in c.get(k,{}).items() if field!='client.secret.creation.time'}
-                stage='client-extra-attributes'
-                assert actual==seed[k]|{'realm_client':'false'}
-                c[k]=actual
-            else:
-                assert c.get(k)==seed.get(k)
+                # Only the confidential-client creation timestamp is volatile.
+                assert isinstance(value,dict)
+                value={field:v for field,v in value.items() if field!='client.secret.creation.time'}
+                wanted=wanted|{'realm_client':'false'}
+            assert type(value) is type(wanted) and value==wanted
+            actual[k]=value
         mappers=[{k:v for k,v in m.items() if k!='id'} for m in c.get('protocolMappers',[])]
         expected_mappers=json.loads(json.dumps(seed['protocolMappers']))
         for mapper in expected_mappers:
@@ -93,7 +112,7 @@ try:
             if m.get('consentRequired') is False:m.pop('consentRequired')
         stage='client-mappers'
         assert sorted(mappers,key=lambda x:x['name'])==sorted(expected_mappers,key=lambda x:x['name'])
-        normalized.append({k:c[k] for k in keys}|{'protocolMappers':expected_mappers})
+        normalized.append(actual|{'protocolMappers':expected_mappers})
     print(json.dumps({'users':sorted(result,key=lambda x:x['id']),'clients':sorted(normalized,key=lambda x:x['clientId'])},sort_keys=True))
 except Exception:
     print(json.dumps({'error':stage}))
