@@ -13,7 +13,8 @@ def identity(runtime, seed=False):
     secrets=credentials(runtime.env_file)
     recipe=json.loads((ROOT/'deploy/local/keycloak/realm-aliss.json').read_text())
     payload={'admin':secrets['ALISS_KEYCLOAK_ADMIN_USER'],'password':secrets['ALISS_KEYCLOAK_ADMIN_PASSWORD'],
-             'demo':secrets['ALISS_DEMO_PASSWORD'],'recipe':recipe,'seed':seed}
+             'demo':secrets['ALISS_DEMO_PASSWORD'],'recipe':recipe,'seed':seed,
+             'policy':json.loads((ROOT/'scripts/recovery/identity-policy.json').read_text())}
     runtime.verify()
     output=runtime.helper(HELPER,['python','-c',(ROOT/'scripts/recovery/identity_probe.py').read_text()],
                           network=runtime.project+'_edge',data=canonical(payload),timeout=180)

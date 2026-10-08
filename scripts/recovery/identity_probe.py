@@ -54,8 +54,45 @@ try:
         result.append({k:user[k] for k in keys}|{'attributes':seed['attributes'],'roles':effective})
     stage='realm-contract'
     realm=request('/admin/realms/aliss',token=token)
-    assert realm['enabled'] is True and realm.get('registrationAllowed',False) is False
+    policy=values['policy']
+    actual_realm={}
+    for key,wanted in policy['realm'].items():
+        stage='realm-'+key
+        value=realm.get(key)
+        # The pinned import omits an empty password policy.
+        if key=='passwordPolicy' and value=='':value=None
+        assert type(value) is type(wanted) and value==wanted
+        actual_realm[key]=value
     assert not get('identity-provider/instances')
+    stage='realm-flows'
+    listed=get('authentication/flows')
+    roots={v for k,v in policy['realm'].items() if k.endswith('Flow')}
+    definitions={};configs={}
+    def definition(flow):
+        normalized={k:v for k,v in flow.items() if k not in ('id','description')}
+        alias=flow['alias']
+        assert alias in policy['flows'] and normalized==policy['flows'][alias]
+        if alias in definitions:assert definitions[alias]==normalized
+        definitions[alias]=normalized
+    for alias in sorted(roots):
+        matches=[f for f in listed if f['alias']==alias]
+        assert len(matches)==1
+        definition(matches[0])
+        executions=get('authentication/flows/'+urllib.parse.quote(alias,safe='')+'/executions')
+        assert len(executions)<=100
+        for execution in executions:
+            if execution.get('flowId'):
+                definition(get('authentication/flows/'+urllib.parse.quote(execution['flowId'],safe='')))
+            if execution.get('authenticationConfig'):
+                config=get('authentication/config/'+urllib.parse.quote(execution['authenticationConfig'],safe=''))
+                normalized={k:v for k,v in config.items() if k!='id'}
+                assert normalized==policy['configs'].get(config['alias'])
+                configs[config['alias']]=normalized
+    assert definitions==policy['flows'] and configs==policy['configs']
+    stage='realm-required-actions'
+    actions=sorted([{k:v for k,v in a.items() if k!='name'} for a in get('authentication/required-actions')],key=lambda a:a['alias'])
+    assert actions==policy['requiredActions']
+    authentication={'realm':actual_realm,'flows':definitions,'configs':configs,'requiredActions':actions}
     clients=get('clients')
     assert {c['clientId'] for c in clients}=={'account','account-console','admin-cli','broker','realm-management','security-admin-console','aliss-case-api','aliss-portal-bff'}
     normalized=[]
@@ -113,6 +150,6 @@ try:
         stage='client-mappers'
         assert sorted(mappers,key=lambda x:x['name'])==sorted(expected_mappers,key=lambda x:x['name'])
         normalized.append(actual|{'protocolMappers':expected_mappers})
-    print(json.dumps({'users':sorted(result,key=lambda x:x['id']),'clients':sorted(normalized,key=lambda x:x['clientId'])},sort_keys=True))
+    print(json.dumps({'authentication':authentication,'users':sorted(result,key=lambda x:x['id']),'clients':sorted(normalized,key=lambda x:x['clientId'])},sort_keys=True))
 except Exception:
     print(json.dumps({'error':stage}))

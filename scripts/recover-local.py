@@ -100,6 +100,7 @@ def backup(runtime):
         runtime.mutate('stop','api')
         require(runtime.sql("select count(*) from pg_stat_activity where datname='aliss' and pid<>pg_backend_pid();").strip()==b'0','database-writers')
         with frozen(runtime) as held:
+            require(runtime.sql("select count(*) from study_uploads where status not in ('ready','failed');").strip()==b'0','nonterminal-upload')
             logical=archive(runtime)
             evidence=database(runtime,ids,logical)
             evidence['logical_archive']=logical
@@ -186,7 +187,7 @@ def main():
             source.capacity()
             bundle=stage_bundle(bundle,control/(runtime.project+'.staging'),expected,read(control/'trusted.json'))
             runtime.provision(expected['images'])
-            try:
+            with runtime.ingress_guard():
                 runtime.mutate('start','postgres')
                 require(runtime.sql("select count(*) from pg_tables where schemaname='public';").strip()==b'0','target-not-empty')
                 with open_private(bundle/'postgres.dump') as f:
@@ -204,20 +205,17 @@ def main():
                 write(control/(runtime.project+'.reconciliation.json'),evidence)
                 runtime.state('RECONCILED');runtime.start_ingress()
                 print('READY restored target')
-            except BaseException:
-                runtime.state('FAILED');raise
         elif args.action=='start':
             require(runtime.registration['state']=='READY','target-not-ready')
-            # Supported restart never invokes migrations or seeds; close ingress before checks.
-            for service in ('portal','api'):
-                if runtime.verify()[service]['State']['Running']:runtime.mutate('stop',service)
-            try:
+            # Include initial closure and all poststart work in the guard.
+            with runtime.ingress_guard():
+                for service in ('portal','api'):
+                    if runtime.verify()[service]['State']['Running']:runtime.mutate('stop',service)
+                runtime.state('VERIFYING')
                 for service in ('postgres','orthanc','keycloak'):runtime.mutate('start',service)
                 identities=identity(runtime)
                 database(runtime,identities,archive(runtime))
                 runtime.state('RECONCILED');runtime.start_ingress()
-            except BaseException:
-                runtime.state('FAILED');raise
 
 if __name__=='__main__':
     try:main()
@@ -225,5 +223,5 @@ if __name__=='__main__':
         print('REFUSED '+str(error),file=sys.stderr)
         sys.exit(1)
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,KeyboardInterrupt):
-        print('REFUSED recovery operation; inspect private journal and resume only the registered source.',file=sys.stderr)
+        print('REFUSED recovery operation; inspect private journal/registration; recovery may be required.',file=sys.stderr)
         sys.exit(1)

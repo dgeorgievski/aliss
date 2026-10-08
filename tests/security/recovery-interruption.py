@@ -36,7 +36,7 @@ try:
     require((control/(operation+'.partial')).is_dir() and not (control/operation).exists(),'interruption-publication')
     current=r.verify()
     require(all(o['Id']==initial[s]['Id'] and o['State']['Running']==initial[s]['State']['Running'] for s,o in current.items()),'interruption-preservation')
-    write(control/'interruption-evidence.json',{'journal':journal.name,'exit':child.returncode,'recovered':True,'complete':False})
+    write(control/('interruption-'+operation+'.json'),{'journal':journal.name,'exit':child.returncode,'recovered':True,'complete':False,'signal':'SIGTERM'})
     print('PASS live interrupted backup: nonzero exit, incomplete bundle, original source IDs/states recovered')
 finally:
     if child.poll() is None:

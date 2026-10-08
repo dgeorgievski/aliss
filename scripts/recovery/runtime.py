@@ -1,4 +1,6 @@
 """Local registered runtime. Never adopts, removes, resets, or globally cleans resources."""
+import contextlib
+import signal
 import hashlib
 import json
 import os
@@ -264,7 +266,9 @@ class Runtime:
         self.docker(*args, current['Id'], timeout=190)
         state = self.verify()[service]['State']
         if action == 'stop':
-            require(not state['Running'] and not state['OOMKilled'] and state['ExitCode'] in (0, 143), 'unclean-stop')
+            # API exit143 means termination, not confirmed ASP.NET request drain.
+            allowed=(0,) if service=='api' else (0,143)
+            require(not state['Running'] and not state['OOMKilled'] and state['ExitCode'] in allowed, 'unclean-stop')
         else:
             self.ready(service)
 
@@ -291,8 +295,72 @@ class Runtime:
         self.registration['state'] = value
         write(self.path, self.registration)
 
+    def owned_ingress(self, service):
+        """Closure may outlive broad runtime verification; never relax exact ownership.
+
+        Model/storage/other-container drift must not prevent stopping an otherwise
+        unchanged owned portal. A changed daemon, ID, label, image or config does.
+        """
+        require(service in ('portal','api'),'ingress-service')
+        require(all(self.registration[k]==v for k,v in self.identity().items()),'quarantine-identity')
+        record=self.registration['containers'][service]
+        objects=self.objects('inspect',record['id'])
+        require(len(objects)==1,'quarantine-inventory')
+        obj=objects[0]
+        require(obj['Id']==record['id'] and obj['Image']==record['image']
+                and self.fingerprint(obj)==record['config'],'quarantine-drift')
+        labels=obj['Config'].get('Labels') or {}
+        require(labels.get(LABEL+'project')==self.project and labels.get(LABEL+'service')==service,
+                'quarantine-owner')
+        return obj
+
+    def quarantine(self):
+        """Attempt both exact-owned closures even when one check/stop fails."""
+        closed=True
+        for service in ('portal','api'):
+            try:
+                obj=self.owned_ingress(service)
+                if obj['State']['Running']:
+                    self.docker('stop','--time','170',obj['Id'],timeout=190)
+                require(not self.owned_ingress(service)['State']['Running'],'quarantine-running')
+            except BaseException:
+                closed=False
+        return closed
+
+    @contextlib.contextmanager
+    def ingress_guard(self):
+        # Direct start_ingress callers and the larger CLI transaction share one
+        # outer cleanup, including exceptions after READY and before CLI return.
+        outer=not getattr(self,'_ingress_guard_active',False)
+        self._ingress_guard_active=True
+        try:
+            yield
+        except BaseException:
+            if outer:
+                # A second operator SIGTERM/INT cannot interrupt bounded cleanup.
+                # SIGKILL/host loss remain explicit infrastructure limitations.
+                handlers={sig:signal.getsignal(sig) for sig in (signal.SIGTERM,signal.SIGINT)}
+                try:
+                    for sig in handlers:signal.signal(sig,signal.SIG_IGN)
+                    closed=self.quarantine()
+                    persisted=True
+                    try:self.state('FAILED')
+                    except BaseException:persisted=False
+                finally:
+                    for sig,handler in handlers.items():signal.signal(sig,handler)
+                if not closed:raise Refused('recovery-required-ingress-quarantine') from None
+                if not persisted:raise Refused('recovery-required-failed-state') from None
+            raise
+        finally:
+            if outer:self._ingress_guard_active=False
+
     def start_ingress(self):
         require(self.registration['state'] == 'RECONCILED', 'target-not-reconciled')
-        self.mutate('start', 'api')
-        self.mutate('start', 'portal')
-        self.state('READY')
+        with self.ingress_guard():
+            self.state('ACTIVATING')
+            self.mutate('start', 'api')
+            self.mutate('start', 'portal')
+            require(all(self.verify()[s]['State']['Running'] for s in ('api','portal')),'ingress-not-running')
+            self.state('READY')
+            # READY persistence is not the final fallible step of activation.
+            require(all(self.verify()[s]['State']['Running'] for s in ('api','portal')),'ingress-not-running')

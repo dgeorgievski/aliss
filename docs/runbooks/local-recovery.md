@@ -104,7 +104,7 @@ execution of trusted captured material, not validation of an untrusted dump.
 ## Focused checks and retention
 
 ```sh
-python3 -m unittest discover -s tests/security -p test_recovery.py -v
+python3 -m unittest discover -s tests/security -p 'test_recovery*.py' -v
 node --test tests/security/recovery-proxy.test.mjs
 python3 tests/security/recovery-interruption.py "$CONTROL" "$SOURCE" "$ENV_FILE"
 ```
@@ -146,3 +146,34 @@ target, delete resources, or move canonical origins to obtain another port. Keep
 old-target ingress stopped while the new target owns 18091. Later port handback
 requires the reverse coordinated portal stop followed by the old target's guarded
 `start` command; retained data is never reset.
+
+
+### Authentication policy and failure quarantine
+
+The fixed `scripts/recovery/identity-policy.json` is the supported pinned seed
+import contract, not a policy learned during capture. It covers realm login,
+registration/recovery, email, TLS, brute-force/OTP settings and bindings; the
+referenced built-in flow definitions include nested providers, requirements,
+priorities, configuration and required actions. Generated IDs and descriptive
+labels are ignored. A matching alias with changed executions is refused. The
+checked policy is recorded in identity evidence. Changing this contract requires
+review; custom realm/flow recovery is unsupported.
+
+Restore and guarded restart treat ingress activation as a transaction, including
+post-start checks and READY persistence. Any exception or SIGTERM/SIGINT attempts
+exact-owned portal closure followed by API closure before recording FAILED.
+Closure checks daemon/repository, registered IDs, images, labels and configuration
+independently for each ingress service; unrelated storage drift does not block a
+safe stop. Ownership-mismatched containers are never stopped. A second TERM/INT
+is ignored only during bounded quarantine. Failure to confirm closure or persist
+FAILED reports `recovery-required-*`; registration alone is not proof of closure.
+No volumes/data are removed. SIGKILL, host/daemon loss and dishonest administrators
+remain outside this guarantee.
+
+Capture requires a confirmed API exit0 (not exit143/137, OOM, timeout or uncertain
+inspection), no database clients, and no receiving/processing upload under the
+held table locks. Only ready or failed upload state may be captured. If a source
+has an abandoned receiving/processing batch, capture refuses without rewriting it;
+resolve that batch through its normal owned request/retry path first. Interrupted
+capture remains unpublished and invokes exact-ID source recovery. The existing
+120-second request /150-second host /170-second Docker budgets are unchanged.

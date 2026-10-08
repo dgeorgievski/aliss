@@ -177,9 +177,12 @@ class LifecycleTests(unittest.TestCase):
 
 
 class IdentityContractTests(unittest.TestCase):
-    def probe(self, change=None):
+    def probe(self, change=None, policy_change=None):
         import base64, copy, urllib.parse
         recipe=json.loads((Path(__file__).resolve().parents[2]/'deploy/local/keycloak/realm-aliss.json').read_text())
+        policy=json.loads((Path(__file__).resolve().parents[2]/'scripts/recovery/identity-policy.json').read_text())
+        actual_policy=copy.deepcopy(policy)
+        if policy_change:policy_change(actual_policy)
         users=copy.deepcopy(recipe['users']);clients=copy.deepcopy(recipe['clients'])
         for c in clients:
             c['id']=c['clientId']
@@ -214,8 +217,26 @@ class IdentityContractTests(unittest.TestCase):
                 payload={'sub':user['id'],'clinic':user['attributes']['clinic'][0],'role':user['realmRoles'][0]}
                 encoded=base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
                 return Response({'access_token':'synthetic.'+encoded+'.synthetic'})
-            if path=='/admin/realms/aliss':return Response({'enabled':True,'registrationAllowed':False})
-            suffix=path.removeprefix('/admin/realms/aliss/')
+            if path=='/admin/realms/aliss':return Response(actual_policy['realm'])
+            suffix=urllib.parse.unquote(path.removeprefix('/admin/realms/aliss/'))
+            if suffix=='authentication/flows':return Response([f for f in actual_policy['flows'].values() if f['topLevel']])
+            if suffix=='authentication/required-actions':return Response(actual_policy['requiredActions'])
+            if suffix.startswith('authentication/config/'):
+                return Response(actual_policy['configs'][suffix.removeprefix('authentication/config/')])
+            if suffix.startswith('authentication/flows/'):
+                alias=suffix.removeprefix('authentication/flows/')
+                if alias.endswith('/executions'):
+                    def executions(name):
+                        output=[]
+                        for e in actual_policy['flows'][name]['authenticationExecutions']:
+                            item={}
+                            if e.get('authenticatorConfig'):item['authenticationConfig']=e['authenticatorConfig']
+                            if e.get('flowAlias'):
+                                item['flowId']=e['flowAlias'];output.extend(executions(e['flowAlias']))
+                            output.append(item)
+                        return output
+                    return Response(executions(alias.removesuffix('/executions')))
+                return Response(actual_policy['flows'][alias])
             if suffix=='users':return Response(users)
             if suffix=='identity-provider/instances':return Response([])
             if suffix=='clients':return Response(clients+[{'clientId':n} for n in ['account','account-console','admin-cli','broker','realm-management','security-admin-console']])
@@ -226,7 +247,7 @@ class IdentityContractTests(unittest.TestCase):
                 if suffix.endswith('/role-mappings/realm/composite'):return Response([{'name':r} for r in user['realmRoles']])
                 return Response(user)
             raise AssertionError('unexpected fixed endpoint')
-        payload={'recipe':recipe,'admin':'fixture','password':'SECRET-CANARY','demo':'SECRET-CANARY','seed':False}
+        payload={'recipe':recipe,'admin':'fixture','password':'SECRET-CANARY','demo':'SECRET-CANARY','seed':False,'policy':policy}
         output=io.StringIO()
         with patch('sys.stdin',io.StringIO(json.dumps(payload))),patch('sys.stdout',output),patch('urllib.request.urlopen',urlopen):
             exec((Path(__file__).resolve().parents[2]/'scripts/recovery/identity_probe.py').read_text(),{})
@@ -286,6 +307,48 @@ class IdentityContractTests(unittest.TestCase):
                 c['authorizationServicesEnabled']=False
                 c['authenticationFlowBindingOverrides']={}
         self.assertEqual(self.probe(equivalent),baseline)
+
+
+    def test_realm_policy_and_flow_drift_refused(self):
+        changes=[
+            lambda p:p['realm'].update(browserFlow='custom-browser'),
+            lambda p:p['realm'].update(resetPasswordAllowed=True),
+            lambda p:p['realm'].update(verifyEmail=True),
+            lambda p:p['realm'].update(sslRequired='none'),
+            lambda p:p['realm'].update(rememberMe=True),
+            lambda p:p['realm'].update(passwordPolicy='length(1)'),
+            lambda p:p['realm'].update(organizationsEnabled=True),
+            lambda p:p['realm'].update(otpPolicyDigits=4),
+            lambda p:p['flows']['forms']['authenticationExecutions'][0].update(requirement='DISABLED'),
+            lambda p:p['flows']['forms']['authenticationExecutions'][0].update(authenticator='custom-password'),
+            lambda p:p['flows']['browser']['authenticationExecutions'][0].update(priority=999),
+            lambda p:p['flows']['browser']['authenticationExecutions'].pop(),
+            lambda p:p['flows']['direct grant']['authenticationExecutions'][1].update(requirement='ALTERNATIVE'),
+            lambda p:p['flows']['reset credentials']['authenticationExecutions'][1].update(requirement='DISABLED'),
+            lambda p:p['flows']['clients']['authenticationExecutions'][0].update(requirement='DISABLED'),
+            lambda p:p['flows']['Browser - Conditional 2FA'].update(providerId='custom-flow'),
+            lambda p:p['flows']['forms']['authenticationExecutions'][0].update(userSetupAllowed=True),
+            lambda p:p['configs']['browser-conditional-credential']['config'].update(credentials='password'),
+            lambda p:p['requiredActions'][0].update(defaultAction=True),
+            lambda p:p['requiredActions'][0].update(enabled=not p['requiredActions'][0]['enabled']),
+        ]
+        for number,change in enumerate(changes):
+            with self.subTest(number=number):self.assertIn('error',self.probe(policy_change=change))
+
+    def test_realm_policy_recorded_and_metadata_equivalent(self):
+        baseline=self.probe();policy=baseline['authentication']
+        self.assertEqual(policy['realm']['browserFlow'],'browser')
+        self.assertIs(policy['realm']['resetPasswordAllowed'],False)
+        self.assertIs(policy['realm']['verifyEmail'],False)
+        self.assertEqual(policy['flows']['forms']['authenticationExecutions'][0]['authenticator'],'auth-username-password-form')
+        self.assertEqual(policy['flows']['forms']['authenticationExecutions'][0]['requirement'],'REQUIRED')
+        def metadata(p):
+            p['realm']['passwordPolicy']=''
+            for f in p['flows'].values():f.update(id='generated-id',description='Display text')
+            for c in p['configs'].values():c['id']='generated-config'
+            for a in p['requiredActions']:a['name']='Display text'
+            p['requiredActions'].reverse()
+        self.assertEqual(self.probe(policy_change=metadata),baseline)
 
 
 class OwnershipTests(unittest.TestCase):

@@ -41,3 +41,19 @@ private directory outside every repository/build context. Files are mode 0600.
 No encryption, secure deletion, off-host durability, cross-version restore,
 clinical-data approval or production disaster-recovery claim is made. The
 operator owns disk protection and disposal of every retained copy and volume.
+
+
+## Security correction: fixed authentication semantics and activation failure
+
+Identity compatibility includes a checked-in pinned realm authentication/recovery
+policy and the actual nested flow execution definitions/configuration, not merely
+flow aliases or application-client fields. This intentionally refuses customized
+policy instead of attempting migration. The fixed policy is included in bundle
+identity evidence and same-commit compatibility still applies.
+
+Ingress is an exception-safe transaction. Late verification, signals and state
+persistence failures close exact-owned portal/API ingress before FAILED is written;
+cleanup does not depend on that write or on unrelated storage health. Unsafe or
+unconfirmed cleanup emits recovery-required and never broadens ownership. Capture
+also refuses uncertain API shutdown or nonterminal uploads rather than treating
+process disappearance as proof of completed request reconciliation.
