@@ -75,6 +75,41 @@ If preparation cannot finish safely, stop the live journey and use the previousl
 accepted predecessor evidence rather than improvising persistence changes.
 Human Chrome acceptance remains a separate Demo decision.
 
+## Cleanup after a demo
+
+Use the Bash entry point from any working directory. Python 3 and Docker CLI are
+required, along with the existing `.local/presentation-demo-owner.json` marker.
+Unset Docker, Compose, Colima and Lima environment overrides first. The default
+command previews the registered `aliss29-presentation` resources without removal:
+
+```bash
+./scripts/cleanup-demo.sh --help
+./scripts/cleanup-demo.sh
+./scripts/cleanup-demo.sh --execute
+./scripts/cleanup-demo.sh --execute --delete-data --stop-colima
+```
+
+`--execute` prompts you to type `aliss29-presentation`, then removes its verified
+containers and networks. Named PostgreSQL, Orthanc and optional seed volumes are
+preserved unless `--delete-data` is supplied. That flag permanently deletes this
+demo's business records, reports, audit history and imaging data together. Source
+fixtures, prepared upload files, credentials and the ownership marker remain.
+Use the preparation command above to rebuild; it also resets retained demo data.
+
+`--stop-colima` stops the default Colima VM after successful cleanup. It refuses
+shutdown if other Docker containers are running and leaves the VM disk and other
+projects' storage intact. The profile is shared: stopping it also interrupts any
+non-Docker work inside that VM; select this option only when that is intended.
+Restart it with `colima --profile default start` before preparing the next demo.
+Add either optional flag without `--execute` to preview the corresponding plan.
+
+Cleanup reuses the preparation lock, ownership, daemon and attachment checks. It
+refuses unregistered resources and never prunes Docker or deletes the Colima VM.
+Failure may leave a partially removed demo; resolve the prerequisite and repeat
+the same command. It does not start Colima automatically. Other historical demo
+projects and host-installed PostgreSQL are outside this script's scope; use the
+[Colima maintenance runbook](colima-maintenance.md) to inspect them individually.
+
 ## Bounded walkthrough decisions
 
 The initial walkthrough was source/runbook inspection because no stack was running.

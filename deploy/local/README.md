@@ -12,6 +12,9 @@ predecessor workflow and developer checks.
 Use the [Colima maintenance runbook](../../docs/runbooks/colima-maintenance.md)
 for resource inspection, address-pool capacity, stale-network recovery and
 storage cleanup with explicit data-retention boundaries.
+For the registered presentation demo, `./scripts/cleanup-demo.sh` previews cleanup;
+see the [presentation cleanup options](../../docs/runbooks/presentation-demo.md#cleanup-after-a-demo)
+for execution, PostgreSQL/archive deletion and optional Colima shutdown.
 
 The sole published listener is `127.0.0.1:8080`; exact portal authority
 `127.0.0.1:8080` and Keycloak authority `localhost:8080` share that edge.
